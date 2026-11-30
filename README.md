@@ -80,6 +80,7 @@ cd android
 .\gradlew generateCodegenArtifactsFromSchema
 cd ..
 eas build --platform ios --profile preview
+eas build --platform android --profile preview --local
 eas build --platform android --profile preview
 
 # 3. To push only new changes to the EAS which will be affecting in the user app by updating manually from downloaded app before

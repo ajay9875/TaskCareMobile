@@ -9,6 +9,7 @@ import * as Updates from "expo-updates";
 import { useEffect, useRef, useState } from "react";
 import { ThemeProvider, useTheme } from "../context/ThemeContext";
 import { getActiveChatTeam } from "../utils/chatPresence";
+import { authAlerts } from "../utils/authAlerts";
 
 import {
   ActivityIndicator,
@@ -219,7 +220,9 @@ function MainLayout() {
     setShowLogoutConfirm(true);
   };
 
-  const confirmLogout = async () => {
+const confirmLogout = async () => {
+    authAlerts.suppressAccessDenied();
+    setShowLogoutConfirm(false);
     setShowLogoutConfirm(false);
     setLoggingOut(true);
 

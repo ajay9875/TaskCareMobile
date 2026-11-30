@@ -260,7 +260,11 @@ function createStyles(c: Palette, isDark: boolean) {
       borderBottomColor: c.border,
     },
     downloadOverlay: {
-      ...StyleSheet.absoluteFillObject,
+      position: "absolute",
+      top: 0,
+      left: 0,
+      right: 0,
+      bottom: 0,
       backgroundColor: c.overlay,
       alignItems: "center",
       justifyContent: "center",
@@ -426,7 +430,11 @@ function createStyles(c: Palette, isDark: boolean) {
       overflow: "hidden",
     },
     attachOverlay: {
-      ...StyleSheet.absoluteFillObject,
+      position: "absolute",
+      top: 0,
+      left: 0,
+      right: 0,
+      bottom: 0,
       alignItems: "center",
       justifyContent: "center",
       backgroundColor: c.overlay,
@@ -2049,7 +2057,7 @@ export default function TeamChatScreen() {
             {sending && (
               <View
                 style={[
-                  StyleSheet.absoluteFillObject,
+                    StyleSheet.absoluteFill,
                   {
                     alignItems: "center",
                     justifyContent: "center",
