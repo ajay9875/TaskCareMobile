@@ -8,8 +8,8 @@ import * as ExpoSplashScreen from "expo-splash-screen";
 import * as Updates from "expo-updates";
 import { useEffect, useRef, useState } from "react";
 import { ThemeProvider, useTheme } from "../context/ThemeContext";
-import { getActiveChatTeam } from "../utils/chatPresence";
 import { authAlerts } from "../utils/authAlerts";
+import { getActiveChatTeam } from "../utils/chatPresence";
 
 import {
   ActivityIndicator,
@@ -220,7 +220,7 @@ function MainLayout() {
     setShowLogoutConfirm(true);
   };
 
-const confirmLogout = async () => {
+  const confirmLogout = async () => {
     authAlerts.suppressAccessDenied();
     setShowLogoutConfirm(false);
     setShowLogoutConfirm(false);
@@ -330,7 +330,7 @@ const confirmLogout = async () => {
         <Stack
           initialRouteName="index"
           screenOptions={{
-// Inside app/_layout.tsx -> <Stack screenOptions={{ header: () => ( ... ) }}>
+            // Inside app/_layout.tsx -> <Stack screenOptions={{ header: () => ( ... ) }}>
             header: () => (
               <View
                 style={[
@@ -358,10 +358,18 @@ const confirmLogout = async () => {
                 </TouchableOpacity>
 
                 {/* ✅ RIGHT SIDE: Theme Toggle + Profile */}
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-                  
+                <View
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 12,
+                  }}
+                >
                   {/* ✅ Theme Toggle Button */}
-                  <TouchableOpacity onPress={toggleTheme} style={{ padding: 4 }}>
+                  <TouchableOpacity
+                    onPress={toggleTheme}
+                    style={{ padding: 4 }}
+                  >
                     <MaterialCommunityIcons
                       name={isDark ? "weather-night" : "white-balance-sunny"}
                       size={24}
@@ -399,7 +407,6 @@ const confirmLogout = async () => {
           <Stack.Screen name="index" />
           <Stack.Screen name="login" />
           <Stack.Screen name="steps" />
-          <Stack.Screen name="about" />
           <Stack.Screen name="signup" />
           <Stack.Screen name="forgot-password" />
           <Stack.Screen name="verify_otp" />
@@ -411,9 +418,9 @@ const confirmLogout = async () => {
           <Stack.Screen name="admin/user/[id]" />
           <Stack.Screen name="admin/team/[id]" />
           <Stack.Screen name="teams/index" />
-          <Stack.Screen name="teams/member/[id]" />
+          <Stack.Screen name="teams/member/[idx]" />
           <Stack.Screen
-            name="teams/chat/[idx]"
+            name="teams/chat/[id]"
             options={{ headerShown: false }}
           />
         </Stack>
