@@ -33,6 +33,7 @@ import { registerForPushNotifications } from "../utils/pushNotifications";
 import {
   initStepTracker,
   recoverMissedSteps,
+  promptBatterySettingsOnce,
   stopStepTracker,
 } from "../utils/stepTracker";
 
@@ -211,6 +212,7 @@ function MainLayout() {
       try {
         await initStepTracker();
         await registerForPushNotifications();
+        await promptBatterySettingsOnce(2000);
       } catch (e) {}
     }, 4000);
   };

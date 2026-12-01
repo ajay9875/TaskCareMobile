@@ -354,6 +354,46 @@ export const recoverMissedSteps = (): Promise<void> => {
   return recoveryPromise;
 };
 
+const BATTERY_PROMPT_KEY = "@taskcare360_battery_prompt_shown";
+
+// Opens the battery-optimization list directly, falls back to app settings
+export const openBatterySettings = async () => {
+  try {
+    await Linking.sendIntent(
+      "android.settings.IGNORE_BATTERY_OPTIMIZATION_SETTINGS",
+    );
+  } catch {
+    await Linking.openSettings();
+  }
+};
+
+// Shows once, after the other permission prompts have finished
+export const promptBatterySettingsOnce = async (delayMs = 2000) => {
+  if (Platform.OS !== "android" || !ExpoPedometer || !Device.isDevice) return;
+
+  try {
+    if ((await AsyncStorage.getItem(BATTERY_PROMPT_KEY)) === "true") return;
+
+    await new Promise((resolve) => setTimeout(resolve, delayMs));
+    if (AppState.currentState !== "active") return; // try again next launch
+
+    await AsyncStorage.setItem(BATTERY_PROMPT_KEY, "true");
+
+    Alert.alert(
+      "Allow Background Activity",
+      "For accurate step tracking, set FitWisely's battery usage to " +
+        "'Unrestricted' (or 'Allow background activity').\n\n" +
+        "This keeps tracking your steps when the app is closed.",
+      [
+        { text: "Open Settings", onPress: () => openBatterySettings() },
+        { text: "Later", style: "cancel" },
+      ],
+    );
+  } catch (e) {
+    console.log("[stepTracker] battery prompt failed:", e);
+  }
+};
+
 // ─── Notification permission ─────────────────────────────────
 const handleNotificationPermission = async (): Promise<boolean> => {
   if (Platform.OS !== "android" || Platform.Version < 33) return true;
