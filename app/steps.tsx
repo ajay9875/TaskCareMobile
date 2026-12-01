@@ -733,7 +733,7 @@ export default function StepsScreen() {
               onPress={() => {
                 Alert.alert(
                   "Background Settings",
-                  "For accurate step tracking:\n\n1. Open Settings\n2. Find FitWisely 360\n3. Set Battery to 'Unrestricted'",
+                  "For accurate step tracking:\n\n1. Open Settings\n2. Find Battery Usage and then select Background Power Control\n3. Set Battery to 'Unrestricted/Allow Background Power/Activity usage'\n\nThis ensures FitWisely can track your steps even when the app is not in the foreground.",
                   [
                     {
                       text: "Open Settings",

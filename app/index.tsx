@@ -3,7 +3,7 @@ import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import NetInfo from "@react-native-community/netinfo";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useRef, useState } from "react";
-
+import { Alert, Linking } from "react-native";
 import {
   ActivityIndicator,
   RefreshControl,
@@ -671,6 +671,64 @@ export default function LandingScreen() {
               wait for the 10secs to sync and save your current progress.
             </Text>
           </View>
+        </View>
+
+                {/* ✅ NEW: Battery Optimization Section */}
+        <View
+          style={[
+            styles.card,
+            isDark && { backgroundColor: "#1E293B", borderColor: "#334155" },
+          ]}
+        >
+          <View style={styles.cardHeader}>
+            <Ionicons
+              name="battery-charging"
+              size={24}
+              color="#4ecca3"
+              style={styles.cardIcon}
+            />
+            <Text style={[styles.cardTitle, isDark && { color: "#F8FAFC" }]}>
+              Background Power Settings
+            </Text>
+          </View>
+          <View style={styles.featureRow}>
+            <MaterialCommunityIcons
+              name="cellphone-lock"
+              size={18}
+              color={isDark ? "#94A3B8" : "#555"}
+            />
+            <Text style={[styles.featureText, isDark && { color: "#CBD5E1" }]}>
+              For accurate step tracking, you must allow FitWisely to run in the background when the app is closed.
+            </Text>
+          </View>
+
+          <TouchableOpacity
+            style={{
+              marginTop: 10,
+              backgroundColor: "#4ecca3",
+              paddingVertical: 10,
+              paddingHorizontal: 16,
+              borderRadius: 8,
+              alignItems: "center",
+            }}
+            onPress={() => {
+              Alert.alert(
+                "Background Settings",
+                "For accurate step tracking:\n\n1. Open Settings\n2. Find Battery Usage and then select Background Power Control\n3. Set Battery to 'Unrestricted/Allow Background Power/Activity usage'\n\nThis ensures FitWisely can track your steps even when the app is not in the foreground.",
+                [
+                  {
+                    text: "Open Settings",
+                    onPress: () => Linking.openSettings(),
+                  },
+                  { text: "Cancel", style: "cancel" },
+                ]
+              );
+            }}
+          >
+            <Text style={{ color: "#1a1a2e", fontWeight: "bold", fontSize: 14 }}>
+              Fix Battery Settings
+            </Text>
+          </TouchableOpacity>
         </View>
 
         {/* Teams & Leaderboards Card */}
