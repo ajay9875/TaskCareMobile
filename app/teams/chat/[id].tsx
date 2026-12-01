@@ -1910,7 +1910,7 @@ export default function TeamChatScreen() {
                     : onlineCount >= 2
                       ? "Online"
                       : "Direct message"
-                    : typingUsers.length > 0
+                  : typingUsers.length > 0
                     ? typingUsers.length === 1
                       ? `${typingUsers[0].name} is typing…`
                       : `${typingUsers.length} members typing…`

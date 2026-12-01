@@ -3,16 +3,16 @@ import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useMemo, useRef, useState } from "react";
 import {
-  ActivityIndicator,
-  Alert,
-  FlatList,
-  Modal,
-  RefreshControl,
-  StyleSheet,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  View,
+    ActivityIndicator,
+    Alert,
+    FlatList,
+    Modal,
+    RefreshControl,
+    StyleSheet,
+    Text,
+    TextInput,
+    TouchableOpacity,
+    View,
 } from "react-native";
 import { useAuth } from "../../context/AuthContext";
 import { useTheme } from "../../context/ThemeContext";
@@ -150,21 +150,43 @@ export default function ChatsScreen() {
     setSearch("");
     setPickerLoading(true);
     try {
-      // Call the new endpoint
       const res = await fetch(`${API_BASE}/users/active`, {
         credentials: "include",
       });
-      const data = await res.json();
-      
+
+      // Check if the server responded with HTML (like a 404 or 500 error page)
+      const text = await res.text();
+      let data;
+      try {
+        data = JSON.parse(text);
+      } catch (e) {
+        console.error("Server did not return JSON. Response was:", text);
+        Alert.alert(
+          "Server Error",
+          "The server returned an invalid response. Check the backend logs.",
+        );
+        setPeople([]);
+        return;
+      }
+
+      if (!res.ok || data.status !== "success") {
+        console.error("API Error:", data);
+        Alert.alert("Error", data.message || "Failed to load users.");
+        setPeople([]);
+        return;
+      }
+
+      // Now we know data.users exists
       const activeUsers = data.users || [];
-      
-      // Filter out yourself
+
       const others = activeUsers
         .filter((u: any) => Number(u.user_id) !== Number(user?.id))
         .map((u: any) => ({ user_id: u.user_id, name: u.name }));
 
       setPeople(others.sort((a, b) => a.name.localeCompare(b.name)));
-    } catch {
+    } catch (err) {
+      console.error("Network/Catch Error:", err);
+      Alert.alert("Network Error", "Could not connect to the server.");
       setPeople([]);
     } finally {
       setPickerLoading(false);

@@ -32,8 +32,8 @@ import { AuthProvider, useAuth } from "../context/AuthContext";
 import { registerForPushNotifications } from "../utils/pushNotifications";
 import {
   initStepTracker,
-  recoverMissedSteps,
   promptBatterySettingsOnce,
+  recoverMissedSteps,
   stopStepTracker,
 } from "../utils/stepTracker";
 
@@ -120,7 +120,9 @@ function MainLayout() {
         params: {
           idx: String(teamIdNum),
           id: String(teamIdNum),
-          ...(data.name ? { name: String(data.name) } : {}),
+          name: String(data.name || ""),
+          // 🚨 ADD THIS LINE: Pass the DM flag so the chat knows it's a DM
+          dm: data.dm ? "1" : "0",
         },
       });
     }
@@ -421,10 +423,7 @@ function MainLayout() {
           <Stack.Screen name="admin/team/[id]" />
           <Stack.Screen name="teams/index" />
           <Stack.Screen name="teams/member/[idx]" />
-          <Stack.Screen
-            name="teams/chat/[id]"
-            options={{ headerShown: false }}
-          />
+          <Stack.Screen name="teams/chat/[id]" />
         </Stack>
 
         <View
