@@ -23,6 +23,7 @@ import {
   BackHandler,
   FlatList,
   Image,
+  Keyboard,
   KeyboardAvoidingView,
   Modal,
   type NativeScrollEvent,
@@ -1027,6 +1028,25 @@ export default function TeamChatScreen() {
   const scrollToBottom = (animated = true) =>
     listRef.current?.scrollToOffset({ offset: 0, animated });
 
+  const containerRef = useRef<View>(null);
+const [kbPad, setKbPad] = useState(0);
+
+useEffect(() => {
+  if (Platform.OS !== "android") return;
+  const show = Keyboard.addListener("keyboardDidShow", (e) => {
+    const kbTop = e.endCoordinates.screenY;
+    containerRef.current?.measureInWindow((_x, y, _w, h) => {
+      setKbPad(Math.max(0, Math.round(y + h - kbTop)));
+      if (nearBottomRef.current) setTimeout(() => scrollToBottom(false), 50);
+    });
+  });
+  const hide = Keyboard.addListener("keyboardDidHide", () => setKbPad(0));
+  return () => {
+    show.remove();
+    hide.remove();
+  };
+}, []);
+
   useEffect(() => {
     oldestIdRef.current = messages.length ? messages[0].id : 0;
   }, [messages]);
@@ -1832,9 +1852,14 @@ export default function TeamChatScreen() {
 
   const canSend = (!!input.trim() || !!pending) && !sending;
 
-  return (
+return (
+  <View
+    ref={containerRef}
+    collapsable={false}
+    style={[styles.container, kbPad > 0 && { paddingBottom: kbPad }]}
+  >
     <KeyboardAvoidingView
-      style={styles.container}
+      style={{ flex: 1 }}
       behavior={Platform.OS === "ios" ? "padding" : undefined}
     >
       {/* Header */}
@@ -2093,8 +2118,7 @@ export default function TeamChatScreen() {
       )}
 
       {/* Input */}
-      <View style={styles.inputBar}>
-        {!editing && (
+      <View style={[styles.inputBar, kbPad > 0 && { paddingBottom: 10 }]}>        {!editing && (
           <TouchableOpacity
             style={styles.attachBtn}
             onPress={() => setAttachSheet(true)}
@@ -2277,5 +2301,18 @@ export default function TeamChatScreen() {
         </View>
       )}
     </KeyboardAvoidingView>
+  </View>
+);
+}
+
+export function ErrorBoundary({ error, retry }: { error: Error; retry: () => void }) {
+  return (
+    <View style={{ flex: 1, padding: 24, justifyContent: "center", backgroundColor: "#fff" }}>
+      <Text style={{ fontWeight: "800", fontSize: 16, marginBottom: 8 }}>Chat crashed</Text>
+      <Text selectable style={{ color: "#DC2626" }}>{error.message}</Text>
+      <TouchableOpacity onPress={retry} style={{ marginTop: 16 }}>
+        <Text style={{ color: "#4F46E5", fontWeight: "700" }}>Try again</Text>
+      </TouchableOpacity>
+    </View>
   );
 }
