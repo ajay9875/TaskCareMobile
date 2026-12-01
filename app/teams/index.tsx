@@ -180,7 +180,7 @@ export default function MyTeamScreen() {
     });
   }, [teams]);
 
-  const ONLINE_WINDOW_MS = 15 * 1000;
+  const ONLINE_WINDOW_MS = 15 * 60 * 1000;
 
   function isOnlineMember(m: any): boolean {
     if (!m?.last_seen) return false;
@@ -357,6 +357,26 @@ export default function MyTeamScreen() {
       Alert.alert("Error", "Network error");
     } finally {
       setIsRenaming(false);
+    }
+  };
+
+  const startDM = async (userId: number, name: string) => {
+    try {
+      const res = await fetch(`${API_BASE}/dm/start`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ user_id: userId }),
+      });
+      const data = await res.json();
+      if (!res.ok)
+        return Alert.alert("Couldn't start chat", data.error || "Try again.");
+      router.push({
+        pathname: "/teams/chat/[id]",
+        params: { id: String(data.team_id), name, dm: "1" },
+      });
+    } catch {
+      Alert.alert("Network error", "Please try again.");
     }
   };
 
@@ -586,6 +606,16 @@ export default function MyTeamScreen() {
         />
       }
     >
+      <TouchableOpacity
+            style={styles.chatsLink}
+            onPress={() => router.push("/chats")}
+            activeOpacity={0.8}
+          >
+            <Ionicons name="chatbubbles-outline" size={18} color="#fff" />
+            <Text style={{ color: "#fff", fontWeight: "700", marginLeft: 6 }}>
+              My Chats
+            </Text>
+      </TouchableOpacity>
       <View style={styles.switcherContainer}>
         <ScrollView
           horizontal
@@ -1319,6 +1349,22 @@ export default function MyTeamScreen() {
                       />
                     </TouchableOpacity>
                   )}
+                  {!isMe && (
+                    <TouchableOpacity
+                      style={[
+                        styles.dmBtn,
+                        isDark && { backgroundColor: "#064E3B" },
+                      ]}
+                      onPress={() => startDM(item.user_id, item.name)}
+                      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                    >
+                      <Ionicons
+                        name="chatbubble-ellipses-outline"
+                        size={18}
+                        color="#10B981"
+                      />
+                    </TouchableOpacity>
+                  )}
                   <TouchableOpacity
                     onPress={openMemberHistory}
                     activeOpacity={0.6}
@@ -1640,6 +1686,25 @@ export default function MyTeamScreen() {
 }
 
 const styles = StyleSheet.create({
+  chatsLink: {
+  flexDirection: "row",
+  alignSelf: "flex-start",
+  alignItems: "center",
+  backgroundColor: "#10B981",
+  paddingHorizontal: 14,
+  paddingVertical: 8,
+  borderRadius: 20,
+  marginTop: 8,
+},
+  dmBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 8,
+    backgroundColor: "#D1FAE5",
+    alignItems: "center",
+    justifyContent: "center",
+    marginRight: 6,
+  },
   userRankBadge: {
     paddingHorizontal: 8,
     paddingVertical: 3,

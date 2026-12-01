@@ -714,7 +714,7 @@ export default function LandingScreen() {
           <View style={styles.stepRow}>
             <MaterialCommunityIcons name="apps" size={20} color="#4ecca3" />
             <Text style={[styles.stepText, isDark && { color: "#CBD5E1" }]}>
-              2. Go to <Text style={{ fontWeight: "bold" }}>Apps</Text> → <Text style={{ fontWeight: "bold" }}>FitWisely 360</Text>.
+              2. Go to <Text style={{ fontWeight: "bold" }}>Apps</Text> → <Text style={{ fontWeight: "bold" }}>FitWisely</Text>.
             </Text>
           </View>
 

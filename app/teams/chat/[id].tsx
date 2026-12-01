@@ -900,11 +900,15 @@ async function describeResponse(res: Response): Promise<string> {
 /* Screen                                                              */
 /* ------------------------------------------------------------------ */
 export default function TeamChatScreen() {
+  // 1) params
   const params = useLocalSearchParams<{
     idx?: string | string[];
     id?: string | string[];
     name?: string | string[];
+    dm?: string | string[];
   }>();
+  const dmRaw = Array.isArray(params.dm) ? params.dm[0] : params.dm;
+  const isDM = dmRaw === "1";
   const raw = params.idx ?? params.id;
   const id = Array.isArray(raw) ? raw[0] : raw;
   const name = Array.isArray(params.name) ? params.name[0] : params.name;
@@ -1029,29 +1033,33 @@ export default function TeamChatScreen() {
     listRef.current?.scrollToOffset({ offset: 0, animated });
 
   const containerRef = useRef<View>(null);
-const [kbPad, setKbPad] = useState(0);
+  const [kbPad, setKbPad] = useState(0);
 
-useEffect(() => {
-  if (Platform.OS !== "android") return;
-  const show = Keyboard.addListener("keyboardDidShow", (e) => {
-    const kbTop = e.endCoordinates.screenY;
-    containerRef.current?.measureInWindow((_x, y, _w, h) => {
-      setKbPad(Math.max(0, Math.round(y + h - kbTop)));
-      if (nearBottomRef.current) setTimeout(() => scrollToBottom(false), 50);
+  useEffect(() => {
+    if (Platform.OS !== "android") return;
+    const show = Keyboard.addListener("keyboardDidShow", (e) => {
+      const kbTop = e.endCoordinates.screenY;
+      containerRef.current?.measureInWindow((_x, y, _w, h) => {
+        setKbPad(Math.max(0, Math.round(y + h - kbTop)));
+        if (nearBottomRef.current) setTimeout(() => scrollToBottom(false), 50);
+      });
     });
-  });
-  const hide = Keyboard.addListener("keyboardDidHide", () => setKbPad(0));
-  return () => {
-    show.remove();
-    hide.remove();
-  };
-}, []);
+    const hide = Keyboard.addListener("keyboardDidHide", () => setKbPad(0));
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, []);
 
   useEffect(() => {
     oldestIdRef.current = messages.length ? messages[0].id : 0;
   }, [messages]);
 
   const goBackToTeam = useCallback(() => {
+    if (isDM) {
+      router.replace("/chats");
+      return true;
+    }
     if (validTeamId) {
       router.replace({
         pathname: "/teams",
@@ -1065,7 +1073,7 @@ useEffect(() => {
     }
     router.replace("/teams");
     return true;
-  }, [router, teamId, validTeamId]);
+  }, [router, teamId, validTeamId, isDM]);
 
   useEffect(() => {
     const sub = BackHandler.addEventListener("hardwareBackPress", goBackToTeam);
@@ -1073,7 +1081,7 @@ useEffect(() => {
   }, [goBackToTeam]);
 
   useEffect(() => {
-    if (!validTeamId) return;
+    if (!validTeamId || isDM) return;
     (async () => {
       try {
         const res = await fetch(`${API_BASE}/teams/my-teams`, {
@@ -1099,7 +1107,7 @@ useEffect(() => {
         /* non-blocking */
       }
     })();
-  }, [teamId, validTeamId]);
+  }, [teamId, validTeamId, isDM]);
 
   const sendTypingStatus = useCallback(
     async (isTyping: boolean) => {
@@ -1646,7 +1654,7 @@ useEffect(() => {
   }, [messages, user?.id]);
 
   const mentionCandidates = useMemo(() => {
-    if (mentionQuery === null) return [];
+    if (isDM || mentionQuery === null) return [];
     const q = mentionQuery.toLowerCase();
     return members
       .filter(
@@ -1655,13 +1663,12 @@ useEffect(() => {
           m.name.toLowerCase().includes(q),
       )
       .slice(0, 5);
-  }, [mentionQuery, members, user?.id]);
+  }, [isDM, mentionQuery, members, user?.id]);
 
   const handleInputChange = (text: string) => {
     setInput(text);
     const m = text.match(/(?:^|\s)@([^\s@]*)$/);
-    setMentionQuery(m ? m[1] : null);
-
+    setMentionQuery(!isDM && m ? m[1] : null);
     if (text.trim().length > 0) sendTypingStatus(true);
     else sendTypingStatus(false);
   };
@@ -1725,7 +1732,7 @@ useEffect(() => {
           item.isLastInGroup && { marginBottom: 12 },
         ]}
       >
-        {!isMe && item.isFirstInGroup && (
+        {!isMe && item.isFirstInGroup && !isDM && (
           <View
             style={[
               styles.avatarMini,
@@ -1737,10 +1744,12 @@ useEffect(() => {
             </Text>
           </View>
         )}
-        {!isMe && !item.isFirstInGroup && <View style={styles.avatarSpacer} />}
+        {!isMe && !item.isFirstInGroup && !isDM && (
+          <View style={styles.avatarSpacer} />
+        )}
 
         <View style={{ maxWidth: "82%" }}>
-          {item.showName && (
+          {item.showName && !isDM && (
             <Text style={styles.senderName} numberOfLines={1}>
               {m.name}
             </Text>
@@ -1852,464 +1861,507 @@ useEffect(() => {
 
   const canSend = (!!input.trim() || !!pending) && !sending;
 
-return (
-  <View
-    ref={containerRef}
-    collapsable={false}
-    style={[styles.container, kbPad > 0 && { paddingBottom: kbPad }]}
-  >
-    <KeyboardAvoidingView
-      style={{ flex: 1 }}
-      behavior={Platform.OS === "ios" ? "padding" : undefined}
+  return (
+    <View
+      ref={containerRef}
+      collapsable={false}
+      style={[styles.container, kbPad > 0 && { paddingBottom: kbPad }]}
     >
-      {/* Header */}
-      <View style={styles.header}>
-        <TouchableOpacity
-          onPress={goBackToTeam}
-          hitSlop={10}
-          style={styles.backBtn}
-        >
-          <Ionicons name="chevron-back" size={24} color={colors.text} />
-        </TouchableOpacity>
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
+      >
+        {/* Header */}
+        <View style={styles.header}>
+          <TouchableOpacity
+            onPress={goBackToTeam}
+            hitSlop={10}
+            style={styles.backBtn}
+          >
+            <Ionicons name="chevron-back" size={24} color={colors.text} />
+          </TouchableOpacity>
 
-        <View style={styles.headerAvatar}>
-          <MaterialCommunityIcons
-            name="account-group"
-            size={22}
-            color={ON_ACCENT}
-          />
-        </View>
+          <View style={styles.headerAvatar}>
+            {isDM ? (
+              <Text
+                style={{ fontWeight: "800", fontSize: 16, color: ON_ACCENT }}
+              >
+                {displayName.charAt(0).toUpperCase()}
+              </Text>
+            ) : (
+              <MaterialCommunityIcons
+                name="account-group"
+                size={22}
+                color={ON_ACCENT}
+              />
+            )}
+          </View>
 
-        <View style={{ flex: 1, marginLeft: 10 }}>
-          <Text style={styles.headerTitle} numberOfLines={1}>
-            {displayName}
-          </Text>
-          <View style={styles.headerSubRow}>
-            <LiveDot styles={styles} />
-            <Text style={styles.headerSub}>
-              {typingUsers.length > 0
-                ? typingUsers.length === 1
-                  ? `${typingUsers[0].name} is typing…`
-                  : `${typingUsers.length} members typing…`
-                : onlineCount > 0
-                  ? `${onlineCount} Online ${onlineCount === 1 ? "member" : "members"}`
-                  : members.length > 0
-                    ? `${members.length} ${members.length === 1 ? "member" : "members"} · Live updates`
-                    : "Team channel · Live updates"}
+          <View style={{ flex: 1, marginLeft: 10 }}>
+            <Text style={styles.headerTitle} numberOfLines={1}>
+              {displayName}
             </Text>
+            <View style={styles.headerSubRow}>
+              <LiveDot styles={styles} />
+              <Text style={styles.headerSub}>
+                {isDM
+                  ? typingUsers.length > 0
+                    ? "typing…"
+                    : onlineCount >= 2
+                      ? "Online"
+                      : "Direct message"
+                    : typingUsers.length > 0
+                    ? typingUsers.length === 1
+                      ? `${typingUsers[0].name} is typing…`
+                      : `${typingUsers.length} members typing…`
+                    : onlineCount > 0
+                      ? `${onlineCount} Online ${onlineCount === 1 ? "member" : "members"}`
+                      : members.length > 0
+                        ? `${members.length} ${members.length === 1 ? "member" : "members"} · Live updates`
+                        : "Team channel · Live updates"}
+              </Text>
+            </View>
           </View>
         </View>
-      </View>
 
-      {/* Messages */}
-      {loading ? (
-        <View style={styles.center}>
-          <ActivityIndicator size="large" color={ACCENT} />
-        </View>
-      ) : error ? (
-        <View style={styles.center}>
-          <MaterialCommunityIcons
-            name="alert-circle-outline"
-            size={48}
-            color={colors.error}
-          />
-          <Text style={styles.errorText}>{error}</Text>
-        </View>
-      ) : messages.length === 0 && typingUsers.length === 0 ? (
-        <View style={styles.center}>
-          <MaterialCommunityIcons
-            name="chat-outline"
-            size={64}
-            color={colors.emptyIcon}
-          />
-          <Text style={styles.emptyText}>No messages yet</Text>
-          <Text style={styles.emptySub}>
-            Be the first to say hi to your team 👋
-          </Text>
-        </View>
-      ) : (
-        <View style={{ flex: 1 }}>
-          <FlatList
-            ref={listRef}
-            data={rendered}
-            inverted
-            keyExtractor={(r) => r.key}
-            renderItem={renderItem}
-            extraData={isDark}
-            ListHeaderComponent={
-              <TypingIndicator typingUsers={typingUsers} styles={styles} />
-            }
-            ListFooterComponent={
-              loadingOlder ? (
-                <ActivityIndicator
-                  style={{ marginVertical: 12 }}
-                  size="small"
-                  color={ACCENT}
-                />
-              ) : null
-            }
-            contentContainerStyle={{ padding: 16 }}
-            onEndReached={loadOlder}
-            onEndReachedThreshold={0.4}
-            onScroll={onScroll}
-            scrollEventThrottle={64}
-            showsVerticalScrollIndicator={false}
-            keyboardShouldPersistTaps="handled"
-            initialNumToRender={20}
-            windowSize={11}
-            onScrollToIndexFailed={(info) =>
-              listRef.current?.scrollToOffset({
-                offset: info.averageItemLength * info.index,
-                animated: true,
-              })
-            }
-          />
-          {showJump && (
-            <TouchableOpacity
-              style={styles.jumpBtn}
-              onPress={() => {
-                setNewCount(0);
-                scrollToBottom(true);
-              }}
-              activeOpacity={0.85}
-            >
-              <Ionicons name="chevron-down" size={22} color={ON_ACCENT} />
-              {newCount > 0 && (
-                <View style={styles.jumpBadge}>
-                  <Text style={styles.jumpBadgeText}>
-                    {newCount > 99 ? "99+" : newCount}
+        {/* Messages */}
+        {loading ? (
+          <View style={styles.center}>
+            <ActivityIndicator size="large" color={ACCENT} />
+          </View>
+        ) : error ? (
+          <View style={styles.center}>
+            <MaterialCommunityIcons
+              name="alert-circle-outline"
+              size={48}
+              color={colors.error}
+            />
+            <Text style={styles.errorText}>{error}</Text>
+          </View>
+        ) : messages.length === 0 && typingUsers.length === 0 ? (
+          <View style={styles.center}>
+            <MaterialCommunityIcons
+              name="chat-outline"
+              size={64}
+              color={colors.emptyIcon}
+            />
+            <Text style={styles.emptyText}>No messages yet</Text>
+            <Text style={styles.emptySub}>
+              {isDM ? "Say hi 👋" : "Be the first to say hi to your team 👋"}
+            </Text>
+          </View>
+        ) : (
+          <View style={{ flex: 1 }}>
+            <FlatList
+              ref={listRef}
+              data={rendered}
+              inverted
+              keyExtractor={(r) => r.key}
+              renderItem={renderItem}
+              extraData={isDark}
+              ListHeaderComponent={
+                <TypingIndicator typingUsers={typingUsers} styles={styles} />
+              }
+              ListFooterComponent={
+                loadingOlder ? (
+                  <ActivityIndicator
+                    style={{ marginVertical: 12 }}
+                    size="small"
+                    color={ACCENT}
+                  />
+                ) : null
+              }
+              contentContainerStyle={{ padding: 16 }}
+              onEndReached={loadOlder}
+              onEndReachedThreshold={0.4}
+              onScroll={onScroll}
+              scrollEventThrottle={64}
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              initialNumToRender={20}
+              windowSize={11}
+              onScrollToIndexFailed={(info) =>
+                listRef.current?.scrollToOffset({
+                  offset: info.averageItemLength * info.index,
+                  animated: true,
+                })
+              }
+            />
+            {showJump && (
+              <TouchableOpacity
+                style={styles.jumpBtn}
+                onPress={() => {
+                  setNewCount(0);
+                  scrollToBottom(true);
+                }}
+                activeOpacity={0.85}
+              >
+                <Ionicons name="chevron-down" size={22} color={ON_ACCENT} />
+                {newCount > 0 && (
+                  <View style={styles.jumpBadge}>
+                    <Text style={styles.jumpBadgeText}>
+                      {newCount > 99 ? "99+" : newCount}
+                    </Text>
+                  </View>
+                )}
+              </TouchableOpacity>
+            )}
+          </View>
+        )}
+
+        {mentionCandidates.length > 0 && (
+          <View style={styles.mentionPicker}>
+            {mentionCandidates.map((m) => (
+              <TouchableOpacity
+                key={m.user_id}
+                style={styles.mentionRow}
+                onPress={() => pickMention(m)}
+              >
+                <View
+                  style={[
+                    styles.avatarMini,
+                    {
+                      backgroundColor: avatarColor(m.user_id),
+                      marginRight: 10,
+                    },
+                  ]}
+                >
+                  <Text style={styles.avatarMiniText}>
+                    {m.name.charAt(0).toUpperCase()}
                   </Text>
                 </View>
-              )}
-            </TouchableOpacity>
-          )}
-        </View>
-      )}
-
-      {mentionCandidates.length > 0 && (
-        <View style={styles.mentionPicker}>
-          {mentionCandidates.map((m) => (
-            <TouchableOpacity
-              key={m.user_id}
-              style={styles.mentionRow}
-              onPress={() => pickMention(m)}
-            >
-              <View
-                style={[
-                  styles.avatarMini,
-                  { backgroundColor: avatarColor(m.user_id), marginRight: 10 },
-                ]}
-              >
-                <Text style={styles.avatarMiniText}>
-                  {m.name.charAt(0).toUpperCase()}
-                </Text>
-              </View>
-              <Text style={styles.mentionRowText}>{m.name}</Text>
-            </TouchableOpacity>
-          ))}
-        </View>
-      )}
-
-      {editing && (
-        <View style={[styles.replyBar, { borderLeftColor: "#F59E0B" }]}>
-          <View style={{ flex: 1 }}>
-            <Text style={[styles.replyBarName, { color: "#F59E0B" }]}>
-              Editing message
-            </Text>
-            <Text style={styles.replyBarBody} numberOfLines={1}>
-              {editing.body || "Attachment"}
-            </Text>
+                <Text style={styles.mentionRowText}>{m.name}</Text>
+              </TouchableOpacity>
+            ))}
           </View>
-          <TouchableOpacity onPress={cancelEdit} hitSlop={10}>
-            <Ionicons name="close" size={20} color={colors.textMuted} />
-          </TouchableOpacity>
-        </View>
-      )}
-
-      {replyTo && !editing && (
-        <View style={styles.replyBar}>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.replyBarName} numberOfLines={1}>
-              Replying to{" "}
-              {Number(replyTo.user_id) === Number(user?.id)
-                ? "yourself"
-                : replyTo.name}
-            </Text>
-            <Text style={styles.replyBarBody} numberOfLines={1}>
-              {replyTo.body || (replyTo.attachment ? "Attachment" : "")}
-            </Text>
-          </View>
-          <TouchableOpacity onPress={() => setReplyTo(null)} hitSlop={10}>
-            <Ionicons name="close" size={20} color={colors.textMuted} />
-          </TouchableOpacity>
-        </View>
-      )}
-
-      {/* Picker loading state */}
-      {picking && (
-        <View style={styles.pendingBar}>
-          <View style={styles.pendingIcon}>
-            <ActivityIndicator size="small" color={ACCENT} />
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.pendingName}>
-              {picking === "image" ? "Preparing photo…" : "Preparing document…"}
-            </Text>
-            <Text style={styles.pendingMeta}>
-              Bear with us — opening your picker
-            </Text>
-          </View>
-        </View>
-      )}
-
-      {pending && (
-        <View style={styles.pendingBar}>
-          <View style={{ position: "relative" }}>
-            {pending.isImage ? (
-              <Image
-                source={{ uri: pending.uri }}
-                style={styles.pendingThumb}
-              />
-            ) : (
-              <View style={styles.pendingIcon}>
-                <Ionicons
-                  name={fileIconFor(pending.name)}
-                  size={26}
-                  color={colors.sender}
-                />
-              </View>
-            )}
-            {sending && (
-              <View
-                style={[
-                    StyleSheet.absoluteFill,
-                  {
-                    alignItems: "center",
-                    justifyContent: "center",
-                    backgroundColor: "rgba(11,18,32,0.6)",
-                    borderRadius: 8,
-                  },
-                ]}
-              >
-                <ActivityIndicator size="small" color={ACCENT} />
-              </View>
-            )}
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.pendingName} numberOfLines={1}>
-              {pending.name}
-            </Text>
-            <Text style={styles.pendingMeta}>
-              {sending
-                ? `Uploading ${formatSize(pending.size) || "document"}…`
-                : formatSize(pending.size) || "Ready to send"}
-            </Text>
-          </View>
-          {!sending && (
-            <TouchableOpacity onPress={() => setPending(null)} hitSlop={10}>
-              <Ionicons
-                name="close-circle"
-                size={22}
-                color={colors.textMuted}
-              />
-            </TouchableOpacity>
-          )}
-        </View>
-      )}
-
-      {/* Input */}
-      <View style={[styles.inputBar, kbPad > 0 && { paddingBottom: 10 }]}>        {!editing && (
-          <TouchableOpacity
-            style={styles.attachBtn}
-            onPress={() => setAttachSheet(true)}
-            disabled={sending}
-          >
-            <Ionicons name="attach" size={24} color={colors.textMuted} />
-          </TouchableOpacity>
         )}
-        <View style={styles.inputWrap}>
-          <TextInput
-            ref={inputRef}
-            style={styles.input}
-            placeholder={pending ? "Add a caption…" : "Message your team…"}
-            placeholderTextColor={colors.placeholder}
-            value={input}
-            onChangeText={handleInputChange}
-            onBlur={() => sendTypingStatus(false)}
-            multiline
-            maxLength={1000}
-            editable={!sending}
-            keyboardAppearance={isDark ? "dark" : "light"}
-          />
-        </View>
-        <TouchableOpacity
-          style={[
-            styles.sendBtn,
-            !canSend && { backgroundColor: colors.sendDisabled },
-          ]}
-          disabled={!canSend}
-          onPress={send}
-        >
-          {sending ? (
-            <ActivityIndicator size="small" color={ON_ACCENT} />
-          ) : (
-            <Ionicons
-              name={editing ? "checkmark" : "send"}
-              size={18}
-              color={canSend ? ON_ACCENT : colors.textFaint}
-            />
-          )}
-        </TouchableOpacity>
-      </View>
 
-      {/* Message actions */}
-      <Modal
-        visible={!!actionMsg}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setActionMsg(null)}
-      >
-        <TouchableOpacity
-          style={styles.sheetBackdrop}
-          activeOpacity={1}
-          onPress={() => setActionMsg(null)}
-        >
-          <View style={styles.sheet}>
-            {actionMsg && (
-              <>
-                <SheetRow
-                  icon="arrow-undo-outline"
-                  label="Reply"
-                  styles={styles}
-                  iconColor={colors.sheetText}
-                  onPress={() => {
-                    setReplyTo(actionMsg);
-                    setActionMsg(null);
-                    setTimeout(() => inputRef.current?.focus(), 150);
-                  }}
+        {editing && (
+          <View style={[styles.replyBar, { borderLeftColor: "#F59E0B" }]}>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.replyBarName, { color: "#F59E0B" }]}>
+                Editing message
+              </Text>
+              <Text style={styles.replyBarBody} numberOfLines={1}>
+                {editing.body || "Attachment"}
+              </Text>
+            </View>
+            <TouchableOpacity onPress={cancelEdit} hitSlop={10}>
+              <Ionicons name="close" size={20} color={colors.textMuted} />
+            </TouchableOpacity>
+          </View>
+        )}
+
+        {replyTo && !editing && (
+          <View style={styles.replyBar}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.replyBarName} numberOfLines={1}>
+                Replying to{" "}
+                {Number(replyTo.user_id) === Number(user?.id)
+                  ? "yourself"
+                  : replyTo.name}
+              </Text>
+              <Text style={styles.replyBarBody} numberOfLines={1}>
+                {replyTo.body || (replyTo.attachment ? "Attachment" : "")}
+              </Text>
+            </View>
+            <TouchableOpacity onPress={() => setReplyTo(null)} hitSlop={10}>
+              <Ionicons name="close" size={20} color={colors.textMuted} />
+            </TouchableOpacity>
+          </View>
+        )}
+
+        {/* Picker loading state */}
+        {picking && (
+          <View style={styles.pendingBar}>
+            <View style={styles.pendingIcon}>
+              <ActivityIndicator size="small" color={ACCENT} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.pendingName}>
+                {picking === "image"
+                  ? "Preparing photo…"
+                  : "Preparing document…"}
+              </Text>
+              <Text style={styles.pendingMeta}>
+                Bear with us — opening your picker
+              </Text>
+            </View>
+          </View>
+        )}
+
+        {pending && (
+          <View style={styles.pendingBar}>
+            <View style={{ position: "relative" }}>
+              {pending.isImage ? (
+                <Image
+                  source={{ uri: pending.uri }}
+                  style={styles.pendingThumb}
                 />
-                {!!actionMsg.attachment && !actionMsg.deleted_at && (
+              ) : (
+                <View style={styles.pendingIcon}>
+                  <Ionicons
+                    name={fileIconFor(pending.name)}
+                    size={26}
+                    color={colors.sender}
+                  />
+                </View>
+              )}
+              {sending && (
+                <View
+                  style={[
+                    StyleSheet.absoluteFill,
+                    {
+                      alignItems: "center",
+                      justifyContent: "center",
+                      backgroundColor: "rgba(11,18,32,0.6)",
+                      borderRadius: 8,
+                    },
+                  ]}
+                >
+                  <ActivityIndicator size="small" color={ACCENT} />
+                </View>
+              )}
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.pendingName} numberOfLines={1}>
+                {pending.name}
+              </Text>
+              <Text style={styles.pendingMeta}>
+                {sending
+                  ? `Uploading ${formatSize(pending.size) || "document"}…`
+                  : formatSize(pending.size) || "Ready to send"}
+              </Text>
+            </View>
+            {!sending && (
+              <TouchableOpacity onPress={() => setPending(null)} hitSlop={10}>
+                <Ionicons
+                  name="close-circle"
+                  size={22}
+                  color={colors.textMuted}
+                />
+              </TouchableOpacity>
+            )}
+          </View>
+        )}
+
+        {/* Input */}
+        <View style={[styles.inputBar, kbPad > 0 && { paddingBottom: 10 }]}>
+          {!editing && (
+            <TouchableOpacity
+              style={styles.attachBtn}
+              onPress={() => setAttachSheet(true)}
+              disabled={sending}
+            >
+              <Ionicons name="attach" size={24} color={colors.textMuted} />
+            </TouchableOpacity>
+          )}
+          <View style={styles.inputWrap}>
+            <TextInput
+              ref={inputRef}
+              style={styles.input}
+              placeholder={
+                pending
+                  ? "Add a caption…"
+                  : isDM
+                    ? "Message"
+                    : "Message your team…"
+              }
+              placeholderTextColor={colors.placeholder}
+              value={input}
+              onChangeText={handleInputChange}
+              onBlur={() => sendTypingStatus(false)}
+              multiline
+              maxLength={1000}
+              editable={!sending}
+              keyboardAppearance={isDark ? "dark" : "light"}
+            />
+          </View>
+          <TouchableOpacity
+            style={[
+              styles.sendBtn,
+              !canSend && { backgroundColor: colors.sendDisabled },
+            ]}
+            disabled={!canSend}
+            onPress={send}
+          >
+            {sending ? (
+              <ActivityIndicator size="small" color={ON_ACCENT} />
+            ) : (
+              <Ionicons
+                name={editing ? "checkmark" : "send"}
+                size={18}
+                color={canSend ? ON_ACCENT : colors.textFaint}
+              />
+            )}
+          </TouchableOpacity>
+        </View>
+
+        {/* Message actions */}
+        <Modal
+          visible={!!actionMsg}
+          transparent
+          animationType="fade"
+          onRequestClose={() => setActionMsg(null)}
+        >
+          <TouchableOpacity
+            style={styles.sheetBackdrop}
+            activeOpacity={1}
+            onPress={() => setActionMsg(null)}
+          >
+            <View style={styles.sheet}>
+              {actionMsg && (
+                <>
                   <SheetRow
-                    icon="download-outline"
-                    label="Download"
+                    icon="arrow-undo-outline"
+                    label="Reply"
                     styles={styles}
                     iconColor={colors.sheetText}
-                    onPress={() => downloadAttachment(actionMsg.attachment!)}
+                    onPress={() => {
+                      setReplyTo(actionMsg);
+                      setActionMsg(null);
+                      setTimeout(() => inputRef.current?.focus(), 150);
+                    }}
                   />
-                )}
-                {Number(actionMsg.user_id) === Number(user?.id) && (
-                  <>
+                  {!!actionMsg.attachment && !actionMsg.deleted_at && (
                     <SheetRow
-                      icon="create-outline"
-                      label="Edit"
+                      icon="download-outline"
+                      label="Download"
                       styles={styles}
                       iconColor={colors.sheetText}
-                      onPress={() => startEdit(actionMsg)}
+                      onPress={() => downloadAttachment(actionMsg.attachment!)}
                     />
-                    <SheetRow
-                      icon="trash-outline"
-                      label="Delete"
-                      danger
-                      styles={styles}
-                      iconColor={colors.sheetText}
-                      onPress={() => confirmDelete(actionMsg)}
-                    />
-                  </>
-                )}
-              </>
-            )}
-            <SheetRow
-              icon="close-outline"
-              label="Cancel"
-              styles={styles}
-              iconColor={colors.sheetText}
-              onPress={() => setActionMsg(null)}
-            />
-          </View>
-        </TouchableOpacity>
-      </Modal>
-
-      {/* Attach sheet */}
-      <Modal
-        visible={attachSheet}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setAttachSheet(false)}
-      >
-        <TouchableOpacity
-          style={styles.sheetBackdrop}
-          activeOpacity={1}
-          onPress={() => setAttachSheet(false)}
-        >
-          <View style={styles.sheet}>
-            <SheetRow
-              icon="image-outline"
-              label="Photo from gallery"
-              styles={styles}
-              iconColor={colors.sheetText}
-              onPress={pickImage}
-            />
-            <SheetRow
-              icon="folder-open-outline"
-              label="File from device"
-              styles={styles}
-              iconColor={colors.sheetText}
-              onPress={pickDocument}
-            />
-            <SheetRow
-              icon="close-outline"
-              label="Cancel"
-              styles={styles}
-              iconColor={colors.sheetText}
-              onPress={() => setAttachSheet(false)}
-            />
-          </View>
-        </TouchableOpacity>
-      </Modal>
-
-      {/* Image viewer (always dark for contrast) */}
-      <Modal
-        visible={!!viewerUri}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setViewerUri(null)}
-      >
-        <View style={styles.viewerBg}>
-          {viewerUri && (
-            <Image
-              source={{ uri: viewerUri }}
-              style={styles.viewerImg}
-              resizeMode="contain"
-            />
-          )}
-          <TouchableOpacity
-            style={styles.viewerClose}
-            onPress={() => setViewerUri(null)}
-          >
-            <Ionicons name="close" size={28} color="#fff" />
+                  )}
+                  {Number(actionMsg.user_id) === Number(user?.id) && (
+                    <>
+                      <SheetRow
+                        icon="create-outline"
+                        label="Edit"
+                        styles={styles}
+                        iconColor={colors.sheetText}
+                        onPress={() => startEdit(actionMsg)}
+                      />
+                      <SheetRow
+                        icon="trash-outline"
+                        label="Delete"
+                        danger
+                        styles={styles}
+                        iconColor={colors.sheetText}
+                        onPress={() => confirmDelete(actionMsg)}
+                      />
+                    </>
+                  )}
+                </>
+              )}
+              <SheetRow
+                icon="close-outline"
+                label="Cancel"
+                styles={styles}
+                iconColor={colors.sheetText}
+                onPress={() => setActionMsg(null)}
+              />
+            </View>
           </TouchableOpacity>
-        </View>
-      </Modal>
+        </Modal>
 
-      {/* Downloading overlay */}
-      {downloading && (
-        <View style={styles.downloadOverlay}>
-          <View style={styles.downloadBox}>
-            <ActivityIndicator size="large" color={ACCENT} />
-            <Text style={styles.downloadText}>Downloading…</Text>
+        {/* Attach sheet */}
+        <Modal
+          visible={attachSheet}
+          transparent
+          animationType="fade"
+          onRequestClose={() => setAttachSheet(false)}
+        >
+          <TouchableOpacity
+            style={styles.sheetBackdrop}
+            activeOpacity={1}
+            onPress={() => setAttachSheet(false)}
+          >
+            <View style={styles.sheet}>
+              <SheetRow
+                icon="image-outline"
+                label="Photo from gallery"
+                styles={styles}
+                iconColor={colors.sheetText}
+                onPress={pickImage}
+              />
+              <SheetRow
+                icon="folder-open-outline"
+                label="File from device"
+                styles={styles}
+                iconColor={colors.sheetText}
+                onPress={pickDocument}
+              />
+              <SheetRow
+                icon="close-outline"
+                label="Cancel"
+                styles={styles}
+                iconColor={colors.sheetText}
+                onPress={() => setAttachSheet(false)}
+              />
+            </View>
+          </TouchableOpacity>
+        </Modal>
+
+        {/* Image viewer (always dark for contrast) */}
+        <Modal
+          visible={!!viewerUri}
+          transparent
+          animationType="fade"
+          onRequestClose={() => setViewerUri(null)}
+        >
+          <View style={styles.viewerBg}>
+            {viewerUri && (
+              <Image
+                source={{ uri: viewerUri }}
+                style={styles.viewerImg}
+                resizeMode="contain"
+              />
+            )}
+            <TouchableOpacity
+              style={styles.viewerClose}
+              onPress={() => setViewerUri(null)}
+            >
+              <Ionicons name="close" size={28} color="#fff" />
+            </TouchableOpacity>
           </View>
-        </View>
-      )}
-    </KeyboardAvoidingView>
-  </View>
-);
+        </Modal>
+
+        {/* Downloading overlay */}
+        {downloading && (
+          <View style={styles.downloadOverlay}>
+            <View style={styles.downloadBox}>
+              <ActivityIndicator size="large" color={ACCENT} />
+              <Text style={styles.downloadText}>Downloading…</Text>
+            </View>
+          </View>
+        )}
+      </KeyboardAvoidingView>
+    </View>
+  );
 }
 
-export function ErrorBoundary({ error, retry }: { error: Error; retry: () => void }) {
+export function ErrorBoundary({
+  error,
+  retry,
+}: {
+  error: Error;
+  retry: () => void;
+}) {
   return (
-    <View style={{ flex: 1, padding: 24, justifyContent: "center", backgroundColor: "#fff" }}>
-      <Text style={{ fontWeight: "800", fontSize: 16, marginBottom: 8 }}>Chat crashed</Text>
-      <Text selectable style={{ color: "#DC2626" }}>{error.message}</Text>
+    <View
+      style={{
+        flex: 1,
+        padding: 24,
+        justifyContent: "center",
+        backgroundColor: "#fff",
+      }}
+    >
+      <Text style={{ fontWeight: "800", fontSize: 16, marginBottom: 8 }}>
+        Chat crashed
+      </Text>
+      <Text selectable style={{ color: "#DC2626" }}>
+        {error.message}
+      </Text>
       <TouchableOpacity onPress={retry} style={{ marginTop: 16 }}>
         <Text style={{ color: "#4F46E5", fontWeight: "700" }}>Try again</Text>
       </TouchableOpacity>
