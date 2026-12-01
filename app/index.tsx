@@ -673,6 +673,81 @@ export default function LandingScreen() {
           </View>
         </View>
 
+                {/* Background Power Settings */}
+        <View
+          style={[
+            styles.card,
+            isDark && { backgroundColor: "#1E293B", borderColor: "#334155" },
+          ]}
+        >
+          <View style={styles.cardHeader}>
+            <Ionicons
+              name="battery-charging"
+              size={24}
+              color="#4ecca3"
+              style={styles.cardIcon}
+            />
+            <Text style={[styles.cardTitle, isDark && { color: "#F8FAFC" }]}>
+              Keep Tracking in the Background
+            </Text>
+          </View>
+          <View style={styles.featureRow}>
+            <MaterialCommunityIcons
+              name="cellphone-lock"
+              size={18}
+              color={isDark ? "#94A3B8" : "#555"}
+            />
+            <Text style={[styles.featureText, isDark && { color: "#CBD5E1" }]}>
+              To ensure FitWisely counts your steps when your phone is in your pocket or the screen is off, please adjust these settings:
+            </Text>
+          </View>
+
+          {/* Step 1 */}
+          <View style={styles.stepRow}>
+            <MaterialCommunityIcons name="cog-outline" size={20} color="#4ecca3" />
+            <Text style={[styles.stepText, isDark && { color: "#CBD5E1" }]}>
+              1. Open your phone's <Text style={{ fontWeight: "bold" }}>Settings</Text>.
+            </Text>
+          </View>
+
+          {/* Step 2 */}
+          <View style={styles.stepRow}>
+            <MaterialCommunityIcons name="apps" size={20} color="#4ecca3" />
+            <Text style={[styles.stepText, isDark && { color: "#CBD5E1" }]}>
+              2. Go to <Text style={{ fontWeight: "bold" }}>Apps</Text> → <Text style={{ fontWeight: "bold" }}>FitWisely 360</Text>.
+            </Text>
+          </View>
+
+          {/* Step 3 */}
+          <View style={styles.stepRow}>
+            <MaterialCommunityIcons name="battery-outline" size={20} color="#4ecca3" />
+            <Text style={[styles.stepText, isDark && { color: "#CBD5E1" }]}>
+              3. Find <Text style={{ fontWeight: "bold" }}>Battery</Text> or <Text style={{ fontWeight: "bold" }}>Power</Text> settings.
+            </Text>
+          </View>
+
+          {/* Step 4 */}
+          <View style={styles.stepRow}>
+            <MaterialCommunityIcons name="shield-check" size={20} color="#4ecca3" />
+            <Text style={[styles.stepText, isDark && { color: "#CBD5E1" }]}>
+              4. Set to <Text style={{ fontWeight: "bold" }}>'Unrestricted'</Text> (or 'Allow Background Activity').
+            </Text>
+          </View>
+
+          {/* Tip Box */}
+          <View style={[styles.warningBox, isDark && { backgroundColor: "#422006", borderColor: "#78350F" }]}>
+            <View style={styles.warningHeader}>
+              <Ionicons name="information-circle" size={20} color={isDark ? "#FCD34D" : "#B45309"} />
+              <Text style={[styles.warningTitle, isDark && { color: "#FCD34D" }]}>
+                Need a shortcut?
+              </Text>
+            </View>
+            <Text style={[styles.warningText, isDark && { color: "#FDE68A" }]}>
+              You can also enable this directly from the app! Just go to the <Text style={{ fontWeight: "bold" }}>Steps</Text> tab in the bottom menu and tap the <Text style={{ fontWeight: "bold" }}>Battery Icon</Text> at the top right corner.
+            </Text>
+          </View>
+        </View>
+
         {/* Teams & Leaderboards Card */}
         <View
           style={[
