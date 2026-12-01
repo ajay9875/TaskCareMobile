@@ -380,10 +380,12 @@ export const promptBatterySettingsOnce = async (delayMs = 2000) => {
     await AsyncStorage.setItem(BATTERY_PROMPT_KEY, "true");
 
     Alert.alert(
-      "Allow Background Activity",
-      "For accurate step tracking, set FitWisely's battery usage to " +
-        "'Unrestricted' (or 'Allow background activity').\n\n" +
-        "This keeps tracking your steps when the app is closed.",
+      "Background Settings",
+      "For accurate step tracking:\n\n" +
+        "1. Open Settings\n" +
+        "2. Find Battery Usage and then select Background Power Control\n" +
+        "3. Set Battery to 'Unrestricted/Allow Background Power/Activity usage'\n\n" +
+        "This ensures FitWisely can track your steps even when the app is not in the foreground.",
       [
         { text: "Open Settings", onPress: () => openBatterySettings() },
         { text: "Later", style: "cancel" },
