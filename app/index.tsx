@@ -15,6 +15,7 @@ import {
   View,
 } from "react-native";
 import AuthDialog from "../components/AuthDialog";
+import FestivalBlock from "../components/FestivalBlock";
 import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
 
@@ -90,12 +91,6 @@ export default function LandingScreen() {
     };
   } | null>(null);
 
-  useFocusEffect(
-    useCallback(() => {
-      loadHomeData();
-    }, [loadHomeData]),
-  );
-
   const loadHomeData = useCallback(
     async (isRefresh = false) => {
       if (isRefresh) setRefreshing(true);
@@ -159,6 +154,12 @@ export default function LandingScreen() {
       }
     },
     [API_BASE, checkSession],
+  );
+
+  useFocusEffect(
+    useCallback(() => {
+      loadHomeData();
+    }, [loadHomeData]),
   );
 
   if (loading && !hasLoadedSuccessfully) {
@@ -262,6 +263,7 @@ export default function LandingScreen() {
           />
         }
       >
+        <FestivalBlock />
         <View
           style={[
             styles.greetingCard,
@@ -673,7 +675,7 @@ export default function LandingScreen() {
           </View>
         </View>
 
-                {/* Background Power Settings */}
+        {/* Background Power Settings */}
         <View
           style={[
             styles.card,
@@ -698,15 +700,21 @@ export default function LandingScreen() {
               color={isDark ? "#94A3B8" : "#555"}
             />
             <Text style={[styles.featureText, isDark && { color: "#CBD5E1" }]}>
-              To ensure FitWisely counts your steps when your phone is in your pocket or the screen is off, please adjust these settings:
+              To ensure FitWisely counts your steps when your phone is in your
+              pocket or the screen is off, please adjust these settings:
             </Text>
           </View>
 
           {/* Step 1 */}
           <View style={styles.stepRow}>
-            <MaterialCommunityIcons name="cog-outline" size={20} color="#4ecca3" />
+            <MaterialCommunityIcons
+              name="cog-outline"
+              size={20}
+              color="#4ecca3"
+            />
             <Text style={[styles.stepText, isDark && { color: "#CBD5E1" }]}>
-              1. Open your phone's <Text style={{ fontWeight: "bold" }}>Settings</Text>.
+              1. Open your phone's{" "}
+              <Text style={{ fontWeight: "bold" }}>Settings</Text>.
             </Text>
           </View>
 
@@ -714,36 +722,63 @@ export default function LandingScreen() {
           <View style={styles.stepRow}>
             <MaterialCommunityIcons name="apps" size={20} color="#4ecca3" />
             <Text style={[styles.stepText, isDark && { color: "#CBD5E1" }]}>
-              2. Go to <Text style={{ fontWeight: "bold" }}>Apps</Text> → <Text style={{ fontWeight: "bold" }}>FitWisely</Text>.
+              2. Go to <Text style={{ fontWeight: "bold" }}>Apps</Text> →{" "}
+              <Text style={{ fontWeight: "bold" }}>FitWisely</Text>.
             </Text>
           </View>
 
           {/* Step 3 */}
           <View style={styles.stepRow}>
-            <MaterialCommunityIcons name="battery-outline" size={20} color="#4ecca3" />
+            <MaterialCommunityIcons
+              name="battery-outline"
+              size={20}
+              color="#4ecca3"
+            />
             <Text style={[styles.stepText, isDark && { color: "#CBD5E1" }]}>
-              3. Find <Text style={{ fontWeight: "bold" }}>Battery</Text> or <Text style={{ fontWeight: "bold" }}>Power</Text> settings.
+              3. Find <Text style={{ fontWeight: "bold" }}>Battery</Text> or{" "}
+              <Text style={{ fontWeight: "bold" }}>Power</Text> settings.
             </Text>
           </View>
 
           {/* Step 4 */}
           <View style={styles.stepRow}>
-            <MaterialCommunityIcons name="shield-check" size={20} color="#4ecca3" />
+            <MaterialCommunityIcons
+              name="shield-check"
+              size={20}
+              color="#4ecca3"
+            />
             <Text style={[styles.stepText, isDark && { color: "#CBD5E1" }]}>
-              4. Set to <Text style={{ fontWeight: "bold" }}>'Unrestricted'</Text> (or 'Allow Background Activity').
+              4. Set to{" "}
+              <Text style={{ fontWeight: "bold" }}>'Unrestricted'</Text> (or
+              'Allow Background Activity').
             </Text>
           </View>
 
           {/* Tip Box */}
-          <View style={[styles.warningBox, isDark && { backgroundColor: "#422006", borderColor: "#78350F" }]}>
+          <View
+            style={[
+              styles.warningBox,
+              isDark && { backgroundColor: "#422006", borderColor: "#78350F" },
+            ]}
+          >
             <View style={styles.warningHeader}>
-              <Ionicons name="information-circle" size={20} color={isDark ? "#FCD34D" : "#B45309"} />
-              <Text style={[styles.warningTitle, isDark && { color: "#FCD34D" }]}>
+              <Ionicons
+                name="information-circle"
+                size={20}
+                color={isDark ? "#FCD34D" : "#B45309"}
+              />
+              <Text
+                style={[styles.warningTitle, isDark && { color: "#FCD34D" }]}
+              >
                 Need a shortcut?
               </Text>
             </View>
             <Text style={[styles.warningText, isDark && { color: "#FDE68A" }]}>
-              You can also enable this directly from the app! Just go to the <Text style={{ fontWeight: "bold" }}>Steps</Text> tab in the bottom menu and tap the <Text style={{ fontWeight: "bold" }}>Battery Icon</Text> at the top right corner.
+              You can also enable this directly from the app! Just go to the{" "}
+              <Text style={{ fontWeight: "bold" }}>Steps</Text> tab in the
+              bottom menu and tap the{" "}
+              <Text style={{ fontWeight: "bold" }}>Battery Icon</Text> at the
+              top right corner.
             </Text>
           </View>
         </View>
@@ -1029,6 +1064,7 @@ export default function LandingScreen() {
 }
 
 const styles = StyleSheet.create({
+  statAccent: { position: "absolute", top: 0, left: 0, right: 0, height: 3 },
   greetingCard: {
     width: "100%",
     backgroundColor: "#ffffff",
