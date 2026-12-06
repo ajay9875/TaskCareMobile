@@ -11,6 +11,7 @@ import {
 } from "react-native";
 
 import { useTheme } from "../context/ThemeContext";
+import { useResponsive } from "../hooks/useResponsive";
 
 const API_BASE = process.env.EXPO_PUBLIC_BASE_API;
 
@@ -25,7 +26,6 @@ const clean = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
 const isBad = (v: string) =>
   !v || v === "None" || v === "null" || v === "undefined";
 
-// Returns a valid festival object, or null if ANY field is missing/invalid
 function parseFestival(data: any): Festival | null {
   if (!data || data.active !== true) return null;
 
@@ -40,9 +40,6 @@ function parseFestival(data: any): Festival | null {
   return { name, message, gif_url };
 }
 
-/* ------------------------------------------------------------------ */
-/* Floating particles                                                  */
-/* ------------------------------------------------------------------ */
 type ParticleSpec = {
   key: number;
   x: number;
@@ -176,7 +173,6 @@ function MagicParticles({
 
   if (reduceMotion || specs.length === 0) return null;
 
-  // Warm gold tones that suit both themes
   const palette = isDark
     ? ["#FDE68A", "#FCD34D", "#FFFFFF", "#FDBA74"]
     : ["#F59E0B", "#FBBF24", "#EA580C", "#FCD34D"];
@@ -195,9 +191,6 @@ function MagicParticles({
   );
 }
 
-/* ------------------------------------------------------------------ */
-/* Festival block                                                      */
-/* ------------------------------------------------------------------ */
 export default function FestivalBlock() {
   const [festival, setFestival] = useState<Festival | null>(null);
   const [imageError, setImageError] = useState(false);
@@ -206,6 +199,13 @@ export default function FestivalBlock() {
 
   const { theme } = useTheme();
   const isDark = theme === "dark";
+
+  const { s, vs, ms, isSmallScreen } = useResponsive();
+
+  const styles = useMemo(
+    () => createStyles(isDark, isSmallScreen, { s, vs, ms }),
+    [isDark, isSmallScreen, s, vs, ms],
+  );
 
   useEffect(() => {
     if (!API_BASE) return;
@@ -258,35 +258,44 @@ export default function FestivalBlock() {
       </Text>
 
       <View style={styles.row}>
-        <View style={[styles.imageContainer, { aspectRatio: aspect }]}>
-          <Image
-            source={{ uri: festival.gif_url }}
-            style={styles.gif}
-            contentFit="cover"
-            transition={400}
-            onLoad={(e) => {
-              const w = e?.source?.width;
-              const h = e?.source?.height;
-              if (w && h) {
-                setAspect(Math.min(Math.max(w / h, 0.5), 1));
-              }
-            }}
-            onError={() => {
-              console.log("GIF failed to load, hiding festival block.");
-              setImageError(true);
-            }}
-          />
-        </View>
+        {/* 🟢 CONDITION: Only show the image if it is NOT a small screen */}
+        {!isSmallScreen && (
+          <View style={[styles.imageContainer, { aspectRatio: aspect }]}>
+            <Image
+              source={{ uri: festival.gif_url }}
+              style={styles.gif}
+              contentFit="cover"
+              transition={400}
+              onLoad={(e) => {
+                const w = e?.source?.width;
+                const h = e?.source?.height;
+                if (w && h) {
+                  setAspect(Math.min(Math.max(w / h, 0.5), 1));
+                }
+              }}
+              onError={() => {
+                console.log("GIF failed to load, hiding festival block.");
+                setImageError(true);
+              }}
+            />
+          </View>
+        )}
 
         <View
           onLayout={onTextBoxLayout}
-          style={[styles.textContainer, isDark && styles.textContainerDark]}
+          style={[
+            styles.textContainer,
+            isDark && styles.textContainerDark,
+            // 🟢 Make text full width if image is hidden
+            isSmallScreen && { width: "100%" },
+          ]}
         >
-          {/* ✨ Floating magic particles (behind the text) */}
           <MagicParticles width={box.w} height={box.h} isDark={isDark} />
 
           <View style={styles.messageWrap}>
-            <Text style={[styles.quoteMark, isDark && styles.quoteMarkDark]}>❄</Text>
+            <Text style={[styles.quoteMark, isDark && styles.quoteMarkDark]}>
+              ❄
+            </Text>
 
             <Text style={[styles.message, isDark && styles.messageDark]}>
               {festival.message}
@@ -303,111 +312,123 @@ export default function FestivalBlock() {
   );
 }
 
-const styles = StyleSheet.create({
-  container: {
-    backgroundColor: "#FFF7ED",
-    borderRadius: 16,
-    padding: 14,
-    marginBottom: 18,
-    width: "100%",
-    alignItems: "center",
-    borderWidth: 1,
-    borderColor: "#FED7AA",
-    shadowColor: "#C2410C",
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.1,
-    shadowRadius: 8,
-    elevation: 3,
+function createStyles(
+  isDark: boolean,
+  isSmallScreen: boolean,
+  r: {
+    s: (n: number) => number;
+    vs: (n: number) => number;
+    ms: (n: number) => number;
   },
-  title: {
-    fontSize: 18,
-    fontWeight: "800",
-    color: "#C2410C",
-    marginBottom: 12,
-    textAlign: "center",
-    width: "100%",
-    letterSpacing: 0.5,
-  },
-  row: {
-    flexDirection: "row",
-    width: "100%",
-    alignItems: "stretch",
-    gap: 12,
-  },
-  imageContainer: {
-    flex: 1,
-    minWidth: 0,
-    maxHeight: 300,
-    borderRadius: 12,
-    overflow: "hidden",
-    backgroundColor: "#000",
-  },
-  gif: {
-    width: "100%",
-    height: "100%",
-  },
-  textContainer: {
-    flex: 1,
-    minWidth: 0,
-    backgroundColor: "#FFFFFF",
-    borderRadius: 12,
-    padding: 12,
-    justifyContent: "center",
-    alignItems: "center",
-    borderWidth: 1,
-    borderColor: "#FFEDD5",
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.05,
-    shadowRadius: 4,
-    elevation: 1,
-    overflow: "hidden",
-  },
-  message: {
-    fontSize: 15,
-    color: "#78350F",
-    textAlign: "center",
-    lineHeight: 22,
-    fontWeight: "600",
-    zIndex: 1,
-    paddingHorizontal: 6,
-    paddingVertical: 10,
-  },
+) {
+  const { s, vs, ms } = r;
 
-  messageWrap: {
-    flex: 1,
-    width: "100%",
-    justifyContent: "space-evenly",   // spreads items to fill top and bottom
-    alignItems: "center",
-    zIndex: 1,
-  },
-  quoteMark: { fontSize: 22, color: "#F59E0B" },
-  quoteMarkDark: { color: "#FDE68A" },
-  divider: {
-    width: 40,
-    height: 2,
-    borderRadius: 1,
-    backgroundColor: "#FED7AA",
-  },
-  dividerDark: { backgroundColor: "#334155" },
-  signoff: {
-    fontSize: 12,
-    fontWeight: "700",
-    color: "#C2410C",
-    letterSpacing: 0.5,
-  },
-  signoffDark: { color: "#FDBA74" },
+  return StyleSheet.create({
+    container: {
+      backgroundColor: "#FFF7ED",
+      borderRadius: s(16),
+      padding: s(14),
+      marginBottom: vs(18),
+      width: "100%",
+      alignItems: "center",
+      borderWidth: 1,
+      borderColor: "#FED7AA",
+      shadowColor: "#C2410C",
+      shadowOffset: { width: 0, height: 4 },
+      shadowOpacity: 0.1,
+      shadowRadius: 8,
+      elevation: 3,
+    },
+    title: {
+      fontSize: ms(isSmallScreen ? 16 : 18),
+      fontWeight: "800",
+      color: "#C2410C",
+      marginBottom: vs(12),
+      textAlign: "center",
+      width: "100%",
+      letterSpacing: 0.5,
+    },
+    row: {
+      flexDirection: isSmallScreen ? "column" : "row",
+      width: "100%",
+      alignItems: "stretch",
+      gap: s(12),
+    },
+    imageContainer: {
+      flex: isSmallScreen ? 0 : 1,
+      width: isSmallScreen ? "100%" : undefined,
+      minWidth: 0,
+      maxHeight: isSmallScreen ? 200 : 300,
+      borderRadius: s(12),
+      overflow: "hidden",
+      backgroundColor: "#000",
+    },
+    gif: {
+      width: "100%",
+      height: "100%",
+    },
+    textContainer: {
+      flex: isSmallScreen ? 0 : 1,
+      width: isSmallScreen ? "100%" : undefined,
+      minWidth: 0,
+      backgroundColor: "#FFFFFF",
+      borderRadius: s(12),
+      padding: s(12),
+      justifyContent: "center",
+      alignItems: "center",
+      borderWidth: 1,
+      borderColor: "#FFEDD5",
+      shadowColor: "#000",
+      shadowOffset: { width: 0, height: 2 },
+      shadowOpacity: 0.05,
+      shadowRadius: 4,
+      elevation: 1,
+      overflow: "hidden",
+    },
+    message: {
+      fontSize: ms(isSmallScreen ? 14 : 15),
+      color: "#78350F",
+      textAlign: "center",
+      lineHeight: ms(22),
+      fontWeight: "600",
+      zIndex: 1,
+      paddingHorizontal: s(6),
+      paddingVertical: vs(10),
+    },
+    messageWrap: {
+      flex: 1,
+      width: "100%",
+      justifyContent: "space-evenly",
+      alignItems: "center",
+      zIndex: 1,
+    },
+    quoteMark: { fontSize: ms(22), color: "#F59E0B" },
+    quoteMarkDark: { color: "#FDE68A" },
+    divider: {
+      width: s(40),
+      height: 2,
+      borderRadius: 1,
+      backgroundColor: "#FED7AA",
+    },
+    dividerDark: { backgroundColor: "#334155" },
+    signoff: {
+      fontSize: ms(12),
+      fontWeight: "700",
+      color: "#C2410C",
+      letterSpacing: 0.5,
+    },
+    signoffDark: { color: "#FDBA74" },
 
-  /* Dark theme */
-  containerDark: {
-    backgroundColor: "#1E293B",
-    borderColor: "#334155",
-    shadowOpacity: 0,
-  },
-  titleDark: { color: "#FDBA74" },
-  textContainerDark: {
-    backgroundColor: "#0F172A",
-    borderColor: "#334155",
-  },
-  messageDark: { color: "#FDE68A" },
-});
+    containerDark: {
+      backgroundColor: "#1E293B",
+      borderColor: "#334155",
+      shadowOpacity: 0,
+    },
+    titleDark: { color: "#FDBA74" },
+    textContainerDark: {
+      backgroundColor: "#0F172A",
+      borderColor: "#334155",
+    },
+    messageDark: { color: "#FDE68A" },
+  });
+}

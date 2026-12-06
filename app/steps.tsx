@@ -3,7 +3,9 @@ import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { LinearGradient } from "expo-linear-gradient";
 import { useFocusEffect, useRouter } from "expo-router";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useResponsive } from "../hooks/useResponsive";
+
 import {
   ActivityIndicator,
   Alert,
@@ -71,22 +73,40 @@ function getColors(isDark: boolean) {
 }
 type Colors = ReturnType<typeof getColors>;
 
-function createStyles(c: Colors, isDark: boolean) {
+function createStyles(
+  c: Colors,
+  isDark: boolean,
+  r: {
+    s: (n: number) => number;
+    vs: (n: number) => number;
+    ms: (n: number, factor?: number) => number;
+    isSmallScreen: boolean;
+    isShortScreen: boolean;
+  },
+) {
   return StyleSheet.create({
-    container: { flex: 1, paddingHorizontal: 15, justifyContent: "center" },
+    container: {
+      flex: 1,
+      paddingHorizontal: r.s(15),
+      justifyContent: "center",
+    },
     centeredContent: { flex: 0, justifyContent: "center", gap: 0 },
-    pageHeaderBlock: { alignItems: "center", marginTop: 0, marginBottom: 10 },
+    pageHeaderBlock: {
+      alignItems: "center",
+      marginTop: 0,
+      marginBottom: r.vs(10),
+    },
     pageHeaderTitle: {
-      fontSize: 24,
+      fontSize: r.ms(r.isSmallScreen ? 20 : 24),
       fontWeight: "800",
       color: c.text,
-      marginTop: 8,
+      marginTop: r.vs(8),
       letterSpacing: -0.5,
     },
     pageHeaderSubtitle: {
-      fontSize: 13,
+      fontSize: r.ms(13),
       color: c.muted,
-      marginTop: 4,
+      marginTop: r.vs(4),
       fontWeight: "500",
     },
     header: {
@@ -98,37 +118,37 @@ function createStyles(c: Colors, isDark: boolean) {
       flexDirection: "row",
       alignItems: "center",
       backgroundColor: c.chipBg,
-      paddingHorizontal: 12,
-      paddingVertical: 6,
-      borderRadius: 20,
+      paddingHorizontal: r.s(12),
+      paddingVertical: r.vs(6),
+      borderRadius: r.s(20),
       borderWidth: 1,
       borderColor: c.chipBorder,
     },
     liveDot: {
-      width: 8,
-      height: 8,
-      borderRadius: 4,
+      width: r.s(8),
+      height: r.s(8),
+      borderRadius: r.s(4),
       backgroundColor: c.liveGreen,
-      marginRight: 6,
+      marginRight: r.s(6),
     },
-    liveText: { color: c.text, fontSize: 12, fontWeight: "bold" },
-    timeText: { color: c.text, fontSize: 18, fontWeight: "bold" },
+    liveText: { color: c.text, fontSize: r.ms(12), fontWeight: "bold" },
+    timeText: { color: c.text, fontSize: r.ms(18), fontWeight: "bold" },
     mainProgressArea: {
-      marginVertical: 25,
+      marginVertical: r.vs(r.isShortScreen ? 14 : 25),
       justifyContent: "center",
       alignItems: "center",
       backgroundColor: c.card,
-      borderRadius: 20,
-      paddingVertical: 25,
-      paddingHorizontal: 20,
+      borderRadius: r.s(20),
+      paddingVertical: r.vs(r.isShortScreen ? 16 : 25),
+      paddingHorizontal: r.s(20),
       borderWidth: 1,
       borderColor: c.cardBorder,
     },
     stepCount: {
-      fontSize: 44,
+      fontSize: r.ms(r.isSmallScreen ? 34 : 44),
       fontWeight: "300",
       color: c.text,
-      marginVertical: 4,
+      marginVertical: r.vs(4),
       letterSpacing: -1.5,
       textShadowColor: isDark ? "rgba(78, 204, 163, 0.4)" : "transparent",
       textShadowOffset: { width: 0, height: 4 },
@@ -136,16 +156,16 @@ function createStyles(c: Colors, isDark: boolean) {
     },
     stepLabel: {
       color: c.accentText,
-      fontSize: 12,
+      fontSize: r.ms(12),
       fontWeight: "700",
       letterSpacing: 2,
     },
     progressBarBg: {
-      height: 16,
+      height: r.vs(16),
       width: "100%",
       backgroundColor: c.track,
-      borderRadius: 8,
-      marginTop: 20,
+      borderRadius: r.s(8),
+      marginTop: r.vs(20),
       overflow: "hidden",
       justifyContent: "center",
       position: "relative",
@@ -153,28 +173,28 @@ function createStyles(c: Colors, isDark: boolean) {
     progressBarFill: {
       height: "100%",
       backgroundColor: c.accent,
-      borderRadius: 8,
+      borderRadius: r.s(8),
     },
     progressBarText: {
       position: "absolute",
       alignSelf: "center",
       color: c.progressText,
-      fontSize: 10,
+      fontSize: r.ms(10),
       fontWeight: "900",
       letterSpacing: 0.5,
     },
     statsGrid: {
       flexDirection: "row",
       backgroundColor: c.statsBg,
-      borderRadius: 15,
+      borderRadius: r.s(15),
       borderWidth: isDark ? 0 : 1,
       borderColor: c.statsBorder,
-      paddingVertical: 15,
-      paddingHorizontal: 5,
-      marginBottom: 20,
+      paddingVertical: r.vs(15),
+      paddingHorizontal: r.s(5),
+      marginBottom: r.vs(20),
       justifyContent: "space-between",
     },
-    statItem: { flex: 1, alignItems: "center", paddingHorizontal: 2 },
+    statItem: { flex: 1, alignItems: "center", paddingHorizontal: r.s(2) },
     statItemDivided: {
       borderLeftWidth: 1,
       borderRightWidth: 1,
@@ -182,33 +202,33 @@ function createStyles(c: Colors, isDark: boolean) {
     },
     statVal: {
       color: c.text,
-      fontSize: 15,
+      fontSize: r.ms(r.isSmallScreen ? 13 : 15),
       fontWeight: "bold",
-      marginTop: 4,
+      marginTop: r.vs(4),
       textAlign: "center",
     },
     statLabel: {
       color: c.label,
-      fontSize: 10,
+      fontSize: r.ms(10),
       fontWeight: "600",
-      marginTop: 2,
+      marginTop: r.vs(2),
     },
-    buttonContainer: { marginBottom: 20, paddingHorizontal: 5 },
+    buttonContainer: { marginBottom: r.vs(20), paddingHorizontal: r.s(5) },
     outlineBtn: {
       flex: 1,
       borderWidth: 1.5,
       borderColor: c.outlineBorder,
-      paddingVertical: 12,
-      borderRadius: 12,
+      paddingVertical: r.vs(12),
+      borderRadius: r.s(12),
       flexDirection: "row",
       justifyContent: "center",
       alignItems: "center",
-      gap: 8,
+      gap: r.s(8),
     },
-    outlineBtnText: { color: c.text, fontWeight: "600", fontSize: 14 },
+    outlineBtnText: { color: c.text, fontWeight: "600", fontSize: r.ms(14) },
     secondaryRow: {
       flexDirection: "row",
-      gap: 12,
+      gap: r.s(12),
       justifyContent: "space-around",
     },
     modalOverlay: {
@@ -216,13 +236,13 @@ function createStyles(c: Colors, isDark: boolean) {
       backgroundColor: c.overlay,
       justifyContent: "center",
       alignItems: "center",
-      padding: 25,
+      padding: r.s(25),
     },
     popupCard: {
       backgroundColor: c.popupBg,
       width: "100%",
-      borderRadius: 20,
-      padding: 22,
+      borderRadius: r.s(20),
+      padding: r.s(22),
       alignItems: "center",
       borderWidth: 1,
       borderColor: c.popupBorder,
@@ -230,79 +250,76 @@ function createStyles(c: Colors, isDark: boolean) {
     },
     popupTitle: {
       color: c.text,
-      fontSize: 18,
+      fontSize: r.ms(18),
       fontWeight: "bold",
-      marginBottom: 18,
+      marginBottom: r.vs(18),
     },
     popupInput: {
       backgroundColor: c.inputBg,
       width: "60%",
-      height: 50,
-      borderRadius: 12,
+      height: r.vs(50),
+      borderRadius: r.s(12),
       borderWidth: 1,
       borderColor: c.accent,
       color: c.text,
-      fontSize: 22,
+      fontSize: r.ms(22),
       fontWeight: "bold",
       textAlign: "center",
-      marginBottom: 5,
+      marginBottom: r.vs(5),
     },
     popupDivider: {
       width: "100%",
       height: 1,
       backgroundColor: c.cardBorder,
-      marginVertical: 15,
+      marginVertical: r.vs(15),
     },
-    popupActions: { flexDirection: "row", gap: 12, width: "100%" },
+    popupActions: { flexDirection: "row", gap: r.s(12), width: "100%" },
     popupBtn: {
       flex: 1,
-      height: 48,
-      borderRadius: 12,
+      height: r.vs(48),
+      borderRadius: r.s(12),
       justifyContent: "center",
       alignItems: "center",
     },
     cancelBtn: { backgroundColor: c.chipBg },
-    cancelBtnText: { color: c.text, fontWeight: "600", fontSize: 15 },
+    cancelBtnText: { color: c.text, fontWeight: "600", fontSize: r.ms(15) },
     saveBtn: { backgroundColor: c.accent },
-    saveBtnText: { color: "#000000", fontWeight: "bold", fontSize: 15 },
+    saveBtnText: { color: "#000000", fontWeight: "bold", fontSize: r.ms(15) },
 
-    // Error state
     errorWrap: {
       justifyContent: "center",
       alignItems: "center",
-      paddingHorizontal: 30,
+      paddingHorizontal: r.s(30),
     },
     errorTitle: {
       color: c.text,
-      fontSize: 22,
+      fontSize: r.ms(22),
       fontWeight: "800",
-      marginBottom: 10,
+      marginBottom: r.vs(10),
       textAlign: "center",
     },
     errorText: {
       color: c.muted,
-      fontSize: 15,
+      fontSize: r.ms(15),
       textAlign: "center",
-      lineHeight: 22,
-      marginBottom: 30,
+      lineHeight: r.vs(22),
+      marginBottom: r.vs(30),
     },
     retryBtn: {
       backgroundColor: c.accent,
-      paddingVertical: 14,
-      paddingHorizontal: 36,
-      borderRadius: 12,
+      paddingVertical: r.vs(14),
+      paddingHorizontal: r.s(36),
+      borderRadius: r.s(12),
       flexDirection: "row",
       alignItems: "center",
-      gap: 8,
+      gap: r.s(8),
     },
-    retryText: { color: "#1a1a2e", fontWeight: "bold", fontSize: 15 },
+    retryText: { color: "#1a1a2e", fontWeight: "bold", fontSize: r.ms(15) },
   });
 }
 
 const lightColors = getColors(false);
 const darkColors = getColors(true);
-const lightStyles = createStyles(lightColors, false);
-const darkStyles = createStyles(darkColors, true);
 
 /* ------------------------------------------------------------------ */
 /* Screen                                                              */
@@ -311,7 +328,13 @@ export default function StepsScreen() {
   const { theme } = useTheme();
   const isDark = theme === "dark";
   const c = isDark ? darkColors : lightColors;
-  const styles = isDark ? darkStyles : lightStyles;
+  const { s, vs, ms, isSmallScreen, isShortScreen, maxFontSizeMultiplier } =
+    useResponsive();
+
+  const styles = useMemo(
+    () => createStyles(c, isDark, { s, vs, ms, isSmallScreen, isShortScreen }),
+    [c, isDark, s, vs, ms, isSmallScreen, isShortScreen],
+  );
 
   const [walkingSteps, setWalkingSteps] = useState(0);
   const [targetSteps, setTargetSteps] = useState(5000);
@@ -745,8 +768,8 @@ export default function StepsScreen() {
               }}
             >
               <Ionicons
-                name="battery-charging-outline"
-                size={22}
+                name="battery-full-outline"
+                size={ms(22)}
                 color={c.accentText}
               />
             </TouchableOpacity>
@@ -764,10 +787,16 @@ export default function StepsScreen() {
           <View style={styles.mainProgressArea}>
             <MaterialCommunityIcons
               name="walk"
-              size={60}
+              size={ms(60)}
               color={c.accentText}
             />
-            <Text style={styles.stepCount}>
+
+            <Text
+              style={styles.stepCount}
+              maxFontSizeMultiplier={maxFontSizeMultiplier}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+            >
               {activeDisplaySteps.toLocaleString()}
             </Text>
             <Text style={styles.stepLabel}>STEPS TODAY</Text>
@@ -778,7 +807,10 @@ export default function StepsScreen() {
                   { width: `${progress * 100}%` },
                 ]}
               />
-              <Text style={styles.progressBarText}>
+              <Text
+                style={styles.progressBarText}
+                maxFontSizeMultiplier={maxFontSizeMultiplier}
+              >
                 {Math.round(progress * 100)}%
               </Text>
             </View>
@@ -786,13 +818,17 @@ export default function StepsScreen() {
 
           <View style={styles.statsGrid}>
             <View style={styles.statItem}>
-              <Ionicons name="location" size={24} color={c.accentText} />
+              <Ionicons name="location" size={ms(24)} color={c.accentText} />
               <Text style={styles.statVal}>{distanceKm}</Text>
               <Text style={styles.statLabel}>KM</Text>
             </View>
 
             <View style={[styles.statItem, styles.statItemDivided]}>
-              <MaterialCommunityIcons name="fire" size={24} color={c.orange} />
+              <MaterialCommunityIcons
+                name="fire"
+                size={ms(24)}
+                color={c.orange}
+              />
               <Text style={[styles.statVal, { color: c.orange }]}>
                 {caloriesBurned}
               </Text>
@@ -800,7 +836,7 @@ export default function StepsScreen() {
             </View>
 
             <View style={[styles.statItem, styles.statItemDivided]}>
-              <Ionicons name="flag" size={24} color={c.accentText} />
+              <Ionicons name="flag" size={ms(24)} color={c.accentText} />
               <Text style={styles.statVal}>
                 {remainingSteps.toLocaleString()}
               </Text>
@@ -808,7 +844,7 @@ export default function StepsScreen() {
             </View>
 
             <View style={styles.statItem}>
-              <Ionicons name="trending-up" size={24} color={c.accentText} />
+              <Ionicons name="trending-up" size={ms(24)} color={c.accentText} />
               <Text style={styles.statVal}>{targetSteps.toLocaleString()}</Text>
               <Text style={styles.statLabel}>GOAL</Text>
             </View>
@@ -824,7 +860,11 @@ export default function StepsScreen() {
                 setModalVisible(true);
               }}
             >
-              <Ionicons name="create-outline" size={20} color={c.accentText} />
+              <Ionicons
+                name="create-outline"
+                size={ms(20)}
+                color={c.accentText}
+              />
               <Text style={styles.outlineBtnText}>Edit Goal</Text>
             </TouchableOpacity>
 

@@ -2,7 +2,8 @@
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import NetInfo from "@react-native-community/netinfo";
 import { useFocusEffect, useRouter } from "expo-router";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
+import { useResponsive } from "../hooks/useResponsive";
 
 import {
   ActivityIndicator,
@@ -67,6 +68,14 @@ export default function LandingScreen() {
   const { theme } = useTheme();
   const isDark = theme === "dark";
 
+  const { s, vs, ms, isSmallScreen, isShortScreen, maxFontSizeMultiplier } =
+    useResponsive();
+
+  const styles = useMemo(
+    () => createStyles(isDark, { s, vs, ms, isSmallScreen, isShortScreen }),
+    [isDark, s, vs, ms, isSmallScreen, isShortScreen],
+  );
+
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [errorType, setErrorType] = useState<"offline" | "server" | null>(null);
@@ -75,6 +84,9 @@ export default function LandingScreen() {
   const [greeting, setGreeting] = useState<TimeGreeting>(() =>
     getTimeGreeting(),
   );
+
+  // 🟢 Added state to track FestivalBlock loading (you can also pass this as a prop to FestivalBlock if it accepts one)
+  const [isFestivalLoading, setIsFestivalLoading] = useState(true);
 
   const [publicStats, setPublicStats] = useState<{
     total_users: number;
@@ -151,6 +163,8 @@ export default function LandingScreen() {
       } finally {
         setLoading(false);
         setRefreshing(false);
+        // 🟢 Mark festival loading as false after data fetch
+        setIsFestivalLoading(false);
       }
     },
     [API_BASE, checkSession],
@@ -175,7 +189,7 @@ export default function LandingScreen() {
         ]}
       >
         <ActivityIndicator size="large" color="#4ecca3" />
-        <Text style={{ color: "#fff", marginTop: 12 }}>
+        <Text style={{ color: "#fff", marginTop: vs(12) }}>
           Loading FitWisely...
         </Text>
       </View>
@@ -191,9 +205,9 @@ export default function LandingScreen() {
         <View style={styles.errorContainer}>
           <MaterialCommunityIcons
             name={isOffline ? "wifi-off" : "cloud-alert-outline"}
-            size={76}
+            size={ms(76)}
             color={isOffline ? "#ff6b35" : "#fbbf24"}
-            style={{ marginBottom: 20 }}
+            style={{ marginBottom: vs(20) }}
           />
           <Text style={styles.errorTitle}>
             {isOffline
@@ -216,7 +230,7 @@ export default function LandingScreen() {
               <>
                 <MaterialCommunityIcons
                   name="refresh"
-                  size={20}
+                  size={ms(20)}
                   color="#1a1a2e"
                 />
                 <Text style={styles.retryBtnText}>Try Again</Text>
@@ -241,12 +255,14 @@ export default function LandingScreen() {
         >
           <Ionicons
             name="person-circle"
-            size={26}
+            size={ms(26)}
             color={isDark ? "#6EE7B7" : "#2e7d32"}
           />
           <Text style={[styles.signedInText, isDark && { color: "#D1FAE5" }]}>
             Signed in as{" "}
-            <Text style={{ fontWeight: "bold" }}>{user?.name}</Text>
+            <Text style={{ fontWeight: "bold" }}>
+              {user?.name?.split(" ")[0]}
+            </Text>
           </Text>
         </View>
       )}
@@ -263,7 +279,26 @@ export default function LandingScreen() {
           />
         }
       >
-        <FestivalBlock />
+        {/* 🟢 Festival Block Loading Fallback */}
+        {isFestivalLoading ? (
+          <View style={styles.festivalPlaceholder}>
+            <ActivityIndicator
+              size="small"
+              color={isDark ? "#4ecca3" : "#2e7d32"}
+            />
+            <Text
+              style={[
+                styles.festivalLoadingText,
+                isDark && { color: "#94A3B8" },
+              ]}
+            >
+              Festival loading...
+            </Text>
+          </View>
+        ) : (
+          <FestivalBlock />
+        )}
+
         <View
           style={[
             styles.greetingCard,
@@ -273,7 +308,7 @@ export default function LandingScreen() {
           <View style={styles.greetingTopRow}>
             <Ionicons
               name={greeting.icon}
-              size={20}
+              size={ms(20)}
               color={isDark ? "#F59E0B" : greeting.accentColor}
             />
             <Text style={[styles.greetingText, isDark && { color: "#F8FAFC" }]}>
@@ -310,18 +345,19 @@ export default function LandingScreen() {
               <View
                 style={[
                   styles.statIconCircle,
-                  {
-                    backgroundColor: "#4ecca3" + "18",
-                    width: 36,
-                    height: 36,
-                    borderRadius: 18,
-                    marginBottom: 8,
-                  },
+                  { backgroundColor: "#4ecca3" + "18" },
                 ]}
               >
-                <Ionicons name="footsteps-outline" size={18} color="#4ecca3" />
+                <Ionicons
+                  name="footsteps-outline"
+                  size={ms(18)}
+                  color="#4ecca3"
+                />
               </View>
-              <Text style={[styles.statValue, isDark && { color: "#F8FAFC" }]}>
+              <Text
+                style={[styles.statValue, isDark && { color: "#F8FAFC" }]}
+                maxFontSizeMultiplier={maxFontSizeMultiplier}
+              >
                 {publicStats.display.total_steps}
               </Text>
               <Text style={[styles.statLabel, isDark && { color: "#94A3B8" }]}>
@@ -352,22 +388,19 @@ export default function LandingScreen() {
               <View
                 style={[
                   styles.statIconCircle,
-                  {
-                    backgroundColor: "#8B5CF6" + "18",
-                    width: 36,
-                    height: 36,
-                    borderRadius: 18,
-                    marginBottom: 8,
-                  },
+                  { backgroundColor: "#8B5CF6" + "18" },
                 ]}
               >
                 <MaterialCommunityIcons
                   name="server-network"
-                  size={18}
+                  size={ms(18)}
                   color="#8B5CF6"
                 />
               </View>
-              <Text style={[styles.statValue, isDark && { color: "#F8FAFC" }]}>
+              <Text
+                style={[styles.statValue, isDark && { color: "#F8FAFC" }]}
+                maxFontSizeMultiplier={maxFontSizeMultiplier}
+              >
                 {publicStats.display.total_api_calls}
               </Text>
               <Text style={[styles.statLabel, isDark && { color: "#94A3B8" }]}>
@@ -398,18 +431,15 @@ export default function LandingScreen() {
               <View
                 style={[
                   styles.statIconCircle,
-                  {
-                    backgroundColor: "#0300a8" + "18",
-                    width: 36,
-                    height: 36,
-                    borderRadius: 18,
-                    marginBottom: 8,
-                  },
+                  { backgroundColor: "#0300a8" + "18" },
                 ]}
               >
-                <Ionicons name="people-outline" size={18} color="#0300a8" />
+                <Ionicons name="people-outline" size={ms(18)} color="#0300a8" />
               </View>
-              <Text style={[styles.statValue, isDark && { color: "#F8FAFC" }]}>
+              <Text
+                style={[styles.statValue, isDark && { color: "#F8FAFC" }]}
+                maxFontSizeMultiplier={maxFontSizeMultiplier}
+              >
                 {publicStats.display.total_users}
               </Text>
               <Text style={[styles.statLabel, isDark && { color: "#94A3B8" }]}>
@@ -440,18 +470,15 @@ export default function LandingScreen() {
               <View
                 style={[
                   styles.statIconCircle,
-                  {
-                    backgroundColor: "#0EA5E9" + "18",
-                    width: 36,
-                    height: 36,
-                    borderRadius: 18,
-                    marginBottom: 8,
-                  },
+                  { backgroundColor: "#0EA5E9" + "18" },
                 ]}
               >
-                <Ionicons name="people" size={18} color="#0EA5E9" />
+                <Ionicons name="people" size={ms(18)} color="#0EA5E9" />
               </View>
-              <Text style={[styles.statValue, isDark && { color: "#F8FAFC" }]}>
+              <Text
+                style={[styles.statValue, isDark && { color: "#F8FAFC" }]}
+                maxFontSizeMultiplier={maxFontSizeMultiplier}
+              >
                 {publicStats.display.total_teams}
               </Text>
               <Text style={[styles.statLabel, isDark && { color: "#94A3B8" }]}>
@@ -482,18 +509,19 @@ export default function LandingScreen() {
               <View
                 style={[
                   styles.statIconCircle,
-                  {
-                    backgroundColor: "#e67e22" + "18",
-                    width: 36,
-                    height: 36,
-                    borderRadius: 18,
-                    marginBottom: 8,
-                  },
+                  { backgroundColor: "#e67e22" + "18" },
                 ]}
               >
-                <Ionicons name="briefcase-outline" size={18} color="#e67e22" />
+                <Ionicons
+                  name="briefcase-outline"
+                  size={ms(18)}
+                  color="#e67e22"
+                />
               </View>
-              <Text style={[styles.statValue, isDark && { color: "#F8FAFC" }]}>
+              <Text
+                style={[styles.statValue, isDark && { color: "#F8FAFC" }]}
+                maxFontSizeMultiplier={maxFontSizeMultiplier}
+              >
                 {publicStats.display.tasks_handled}
               </Text>
               <Text style={[styles.statLabel, isDark && { color: "#94A3B8" }]}>
@@ -518,18 +546,15 @@ export default function LandingScreen() {
             <View
               style={[
                 styles.statIconCircle,
-                {
-                  backgroundColor: "#2ecc71" + "18",
-                  width: 36,
-                  height: 36,
-                  borderRadius: 18,
-                  marginBottom: 8,
-                },
+                { backgroundColor: "#2ecc71" + "18" },
               ]}
             >
-              <Ionicons name="shield-checkmark" size={18} color="#2ecc71" />
+              <Ionicons name="shield-checkmark" size={ms(18)} color="#2ecc71" />
             </View>
-            <Text style={[styles.statValue, isDark && { color: "#F8FAFC" }]}>
+            <Text
+              style={[styles.statValue, isDark && { color: "#F8FAFC" }]}
+              maxFontSizeMultiplier={maxFontSizeMultiplier}
+            >
               100%
             </Text>
             <Text style={[styles.statLabel, isDark && { color: "#94A3B8" }]}>
@@ -551,7 +576,7 @@ export default function LandingScreen() {
           <View style={styles.cardHeader}>
             <Ionicons
               name="fitness"
-              size={24}
+              size={ms(24)}
               color="#4ecca3"
               style={styles.cardIcon}
             />
@@ -560,43 +585,51 @@ export default function LandingScreen() {
             </Text>
           </View>
           <View style={styles.featureRow}>
-            <Ionicons
-              name="footsteps"
-              size={18}
-              color={isDark ? "#94A3B8" : "#555"}
-            />
+            <View style={styles.iconWrapper}>
+              <Ionicons
+                name="footsteps"
+                size={ms(18)}
+                color={isDark ? "#94A3B8" : "#555"}
+              />
+            </View>
             <Text style={[styles.featureText, isDark && { color: "#CBD5E1" }]}>
               Real-time Step Counter – Track your steps dynamically on screen.
             </Text>
           </View>
           <View style={styles.featureRow}>
-            <MaterialCommunityIcons
-              name="speedometer"
-              size={18}
-              color={isDark ? "#94A3B8" : "#555"}
-            />
+            <View style={styles.iconWrapper}>
+              <MaterialCommunityIcons
+                name="speedometer"
+                size={ms(18)}
+                color={isDark ? "#94A3B8" : "#555"}
+              />
+            </View>
             <Text style={[styles.featureText, isDark && { color: "#CBD5E1" }]}>
               Pace & Distance – Automatically calculates your walking speed and
               distance.
             </Text>
           </View>
           <View style={styles.featureRow}>
-            <Ionicons
-              name="sync-circle"
-              size={18}
-              color={isDark ? "#94A3B8" : "#555"}
-            />
+            <View style={styles.iconWrapper}>
+              <Ionicons
+                name="sync-circle"
+                size={ms(18)}
+                color={isDark ? "#94A3B8" : "#555"}
+              />
+            </View>
             <Text style={[styles.featureText, isDark && { color: "#CBD5E1" }]}>
               Auto-Sync Metrics – Saves records to the database seamlessly in
               the background.
             </Text>
           </View>
           <View style={styles.featureRow}>
-            <Ionicons
-              name="time"
-              size={18}
-              color={isDark ? "#94A3B8" : "#555"}
-            />
+            <View style={styles.iconWrapper}>
+              <Ionicons
+                name="time"
+                size={ms(18)}
+                color={isDark ? "#94A3B8" : "#555"}
+              />
+            </View>
             <Text style={[styles.featureText, isDark && { color: "#CBD5E1" }]}>
               Daily fitness summary via email.
             </Text>
@@ -609,35 +642,51 @@ export default function LandingScreen() {
             How to use the Fitness Tracker:
           </Text>
           <View style={styles.stepRow}>
-            <MaterialCommunityIcons
-              name="shield-check"
-              size={20}
-              color="#4ecca3"
-            />
+            <View style={styles.iconWrapper}>
+              <MaterialCommunityIcons
+                name="shield-check"
+                size={ms(20)}
+                color="#4ecca3"
+              />
+            </View>
             <Text style={[styles.stepText, isDark && { color: "#CBD5E1" }]}>
               1. Grant physical activity permission when prompted.
             </Text>
           </View>
           <View style={styles.stepRow}>
-            <MaterialCommunityIcons name="walk" size={20} color="#4ecca3" />
+            <View style={styles.iconWrapper}>
+              <MaterialCommunityIcons
+                name="walk"
+                size={ms(20)}
+                color="#4ecca3"
+              />
+            </View>
             <Text style={[styles.stepText, isDark && { color: "#CBD5E1" }]}>
               2. Head to the tracking screen to start walking and tracking your
               steps.
             </Text>
           </View>
           <View style={styles.stepRow}>
-            <Ionicons name="phone-portrait-outline" size={20} color="#4ecca3" />
+            <View style={styles.iconWrapper}>
+              <Ionicons
+                name="phone-portrait-outline"
+                size={ms(20)}
+                color="#4ecca3"
+              />
+            </View>
             <Text style={[styles.stepText, isDark && { color: "#CBD5E1" }]}>
               3. Keep the app running in the background; steps sync
               automatically.
             </Text>
           </View>
           <View style={styles.stepRow}>
-            <MaterialCommunityIcons
-              name="battery-charging"
-              size={20}
-              color="#4ecca3"
-            />
+            <View style={styles.iconWrapper}>
+              <MaterialCommunityIcons
+                name="battery-charging"
+                size={ms(20)}
+                color="#4ecca3"
+              />
+            </View>
             <Text style={[styles.stepText, isDark && { color: "#CBD5E1" }]}>
               4. On Android, set battery to "Unrestricted" for accurate tracking
               in the background.
@@ -653,7 +702,7 @@ export default function LandingScreen() {
             <View style={styles.warningHeader}>
               <Ionicons
                 name="warning"
-                size={20}
+                size={ms(20)}
                 color={isDark ? "#FCD34D" : "#B45309"}
               />
               <Text
@@ -684,8 +733,8 @@ export default function LandingScreen() {
         >
           <View style={styles.cardHeader}>
             <Ionicons
-              name="battery-charging"
-              size={24}
+              name="battery"
+              size={ms(24)}
               color="#4ecca3"
               style={styles.cardIcon}
             />
@@ -694,11 +743,13 @@ export default function LandingScreen() {
             </Text>
           </View>
           <View style={styles.featureRow}>
-            <MaterialCommunityIcons
-              name="cellphone-lock"
-              size={18}
-              color={isDark ? "#94A3B8" : "#555"}
-            />
+            <View style={styles.iconWrapper}>
+              <MaterialCommunityIcons
+                name="cellphone-lock"
+                size={ms(18)}
+                color={isDark ? "#94A3B8" : "#555"}
+              />
+            </View>
             <Text style={[styles.featureText, isDark && { color: "#CBD5E1" }]}>
               To ensure FitWisely counts your steps when your phone is in your
               pocket or the screen is off, please adjust these settings:
@@ -707,11 +758,13 @@ export default function LandingScreen() {
 
           {/* Step 1 */}
           <View style={styles.stepRow}>
-            <MaterialCommunityIcons
-              name="cog-outline"
-              size={20}
-              color="#4ecca3"
-            />
+            <View style={styles.iconWrapper}>
+              <MaterialCommunityIcons
+                name="cog-outline"
+                size={ms(20)}
+                color="#4ecca3"
+              />
+            </View>
             <Text style={[styles.stepText, isDark && { color: "#CBD5E1" }]}>
               1. Open your phone's{" "}
               <Text style={{ fontWeight: "bold" }}>Settings</Text>.
@@ -720,7 +773,13 @@ export default function LandingScreen() {
 
           {/* Step 2 */}
           <View style={styles.stepRow}>
-            <MaterialCommunityIcons name="apps" size={20} color="#4ecca3" />
+            <View style={styles.iconWrapper}>
+              <MaterialCommunityIcons
+                name="apps"
+                size={ms(20)}
+                color="#4ecca3"
+              />
+            </View>
             <Text style={[styles.stepText, isDark && { color: "#CBD5E1" }]}>
               2. Go to <Text style={{ fontWeight: "bold" }}>Apps</Text> →{" "}
               <Text style={{ fontWeight: "bold" }}>FitWisely</Text>.
@@ -729,11 +788,13 @@ export default function LandingScreen() {
 
           {/* Step 3 */}
           <View style={styles.stepRow}>
-            <MaterialCommunityIcons
-              name="battery-outline"
-              size={20}
-              color="#4ecca3"
-            />
+            <View style={styles.iconWrapper}>
+              <MaterialCommunityIcons
+                name="battery-outline"
+                size={ms(20)}
+                color="#4ecca3"
+              />
+            </View>
             <Text style={[styles.stepText, isDark && { color: "#CBD5E1" }]}>
               3. Find <Text style={{ fontWeight: "bold" }}>Battery</Text> or{" "}
               <Text style={{ fontWeight: "bold" }}>Power</Text> settings.
@@ -742,11 +803,13 @@ export default function LandingScreen() {
 
           {/* Step 4 */}
           <View style={styles.stepRow}>
-            <MaterialCommunityIcons
-              name="shield-check"
-              size={20}
-              color="#4ecca3"
-            />
+            <View style={styles.iconWrapper}>
+              <MaterialCommunityIcons
+                name="shield-check"
+                size={ms(20)}
+                color="#4ecca3"
+              />
+            </View>
             <Text style={[styles.stepText, isDark && { color: "#CBD5E1" }]}>
               4. Set to{" "}
               <Text style={{ fontWeight: "bold" }}>'Unrestricted'</Text> (or
@@ -764,7 +827,7 @@ export default function LandingScreen() {
             <View style={styles.warningHeader}>
               <Ionicons
                 name="information-circle"
-                size={20}
+                size={ms(20)}
                 color={isDark ? "#FCD34D" : "#B45309"}
               />
               <Text
@@ -793,7 +856,7 @@ export default function LandingScreen() {
           <View style={styles.cardHeader}>
             <Ionicons
               name="people"
-              size={24}
+              size={ms(24)}
               color="#4ecca3"
               style={styles.cardIcon}
             />
@@ -802,41 +865,49 @@ export default function LandingScreen() {
             </Text>
           </View>
           <View style={styles.featureRow}>
-            <Ionicons
-              name="add-circle"
-              size={18}
-              color={isDark ? "#94A3B8" : "#555"}
-            />
+            <View style={styles.iconWrapper}>
+              <Ionicons
+                name="add-circle"
+                size={ms(18)}
+                color={isDark ? "#94A3B8" : "#555"}
+              />
+            </View>
             <Text style={[styles.featureText, isDark && { color: "#CBD5E1" }]}>
               Create Teams – Build your own step challenge groups.
             </Text>
           </View>
           <View style={styles.featureRow}>
-            <Ionicons
-              name="link"
-              size={18}
-              color={isDark ? "#94A3B8" : "#555"}
-            />
+            <View style={styles.iconWrapper}>
+              <Ionicons
+                name="link"
+                size={ms(18)}
+                color={isDark ? "#94A3B8" : "#555"}
+              />
+            </View>
             <Text style={[styles.featureText, isDark && { color: "#CBD5E1" }]}>
               Join with Code – Invite friends using a simple join code.
             </Text>
           </View>
           <View style={styles.featureRow}>
-            <Ionicons
-              name="trophy"
-              size={18}
-              color={isDark ? "#94A3B8" : "#555"}
-            />
+            <View style={styles.iconWrapper}>
+              <Ionicons
+                name="trophy"
+                size={ms(18)}
+                color={isDark ? "#94A3B8" : "#555"}
+              />
+            </View>
             <Text style={[styles.featureText, isDark && { color: "#CBD5E1" }]}>
               Live Leaderboard – Compete on daily step counts in real time.
             </Text>
           </View>
           <View style={styles.featureRow}>
-            <Ionicons
-              name="share-social"
-              size={18}
-              color={isDark ? "#94A3B8" : "#555"}
-            />
+            <View style={styles.iconWrapper}>
+              <Ionicons
+                name="share-social"
+                size={ms(18)}
+                color={isDark ? "#94A3B8" : "#555"}
+              />
+            </View>
             <Text style={[styles.featureText, isDark && { color: "#CBD5E1" }]}>
               Share Invites – Send one-tap join links via any messenger.
             </Text>
@@ -849,33 +920,49 @@ export default function LandingScreen() {
             How to create a Team:
           </Text>
           <View style={styles.stepRow}>
-            <MaterialCommunityIcons
-              name="account-group"
-              size={20}
-              color="#4ecca3"
-            />
+            <View style={styles.iconWrapper}>
+              <MaterialCommunityIcons
+                name="account-group"
+                size={ms(20)}
+                color="#4ecca3"
+              />
+            </View>
             <Text style={[styles.stepText, isDark && { color: "#CBD5E1" }]}>
               1. Log in and open the "Teams" tab from the bottom menu.
             </Text>
           </View>
           <View style={styles.stepRow}>
-            <Ionicons name="add-circle-outline" size={20} color="#4ecca3" />
+            <View style={styles.iconWrapper}>
+              <Ionicons
+                name="add-circle-outline"
+                size={ms(20)}
+                color="#4ecca3"
+              />
+            </View>
             <Text style={[styles.stepText, isDark && { color: "#CBD5E1" }]}>
               2. Tap the "+ Add / Join" pill at the top.
             </Text>
           </View>
           <View style={styles.stepRow}>
-            <MaterialCommunityIcons
-              name="pencil-outline"
-              size={20}
-              color="#4ecca3"
-            />
+            <View style={styles.iconWrapper}>
+              <MaterialCommunityIcons
+                name="pencil-outline"
+                size={ms(20)}
+                color="#4ecca3"
+              />
+            </View>
             <Text style={[styles.stepText, isDark && { color: "#CBD5E1" }]}>
               3. Enter a team name under "Create a Team" and tap Create.
             </Text>
           </View>
           <View style={styles.stepRow}>
-            <MaterialCommunityIcons name="crown" size={20} color="#4ecca3" />
+            <View style={styles.iconWrapper}>
+              <MaterialCommunityIcons
+                name="crown"
+                size={ms(20)}
+                color="#4ecca3"
+              />
+            </View>
             <Text style={[styles.stepText, isDark && { color: "#CBD5E1" }]}>
               4. You become the admin and receive a unique join code.
             </Text>
@@ -887,43 +974,53 @@ export default function LandingScreen() {
             How to use a Team:
           </Text>
           <View style={styles.stepRow}>
-            <MaterialCommunityIcons
-              name="share-variant"
-              size={20}
-              color="#4ecca3"
-            />
+            <View style={styles.iconWrapper}>
+              <MaterialCommunityIcons
+                name="share-variant"
+                size={ms(20)}
+                color="#4ecca3"
+              />
+            </View>
             <Text style={[styles.stepText, isDark && { color: "#CBD5E1" }]}>
               1. Tap "Invite" to share the join code or link with friends.
             </Text>
           </View>
           <View style={styles.stepRow}>
-            <Ionicons name="enter-outline" size={20} color="#4ecca3" />
+            <View style={styles.iconWrapper}>
+              <Ionicons name="enter-outline" size={ms(20)} color="#4ecca3" />
+            </View>
             <Text style={[styles.stepText, isDark && { color: "#CBD5E1" }]}>
               2. Friends open Teams → "+ Add / Join" → enter the code → Join.
             </Text>
           </View>
           <View style={styles.stepRow}>
-            <Ionicons name="podium-outline" size={20} color="#4ecca3" />
+            <View style={styles.iconWrapper}>
+              <Ionicons name="podium-outline" size={ms(20)} color="#4ecca3" />
+            </View>
             <Text style={[styles.stepText, isDark && { color: "#CBD5E1" }]}>
               3. Daily steps rank automatically — tap any member for history.
             </Text>
           </View>
           <View style={styles.stepRow}>
-            <MaterialCommunityIcons
-              name="shield-account"
-              size={20}
-              color="#4ecca3"
-            />
+            <View style={styles.iconWrapper}>
+              <MaterialCommunityIcons
+                name="shield-account"
+                size={ms(20)}
+                color="#4ecca3"
+              />
+            </View>
             <Text style={[styles.stepText, isDark && { color: "#CBD5E1" }]}>
               4. Admins can rename, remove members, or delete the team.
             </Text>
           </View>
           <View style={styles.stepRow}>
-            <MaterialCommunityIcons
-              name="swap-horizontal"
-              size={20}
-              color="#4ecca3"
-            />
+            <View style={styles.iconWrapper}>
+              <MaterialCommunityIcons
+                name="swap-horizontal"
+                size={ms(20)}
+                color="#4ecca3"
+              />
+            </View>
             <Text style={[styles.stepText, isDark && { color: "#CBD5E1" }]}>
               5. Join up to 10 teams — tap any pill to switch between them.
             </Text>
@@ -940,7 +1037,7 @@ export default function LandingScreen() {
           <View style={styles.cardHeader}>
             <Ionicons
               name="clipboard"
-              size={24}
+              size={ms(24)}
               color="#4ecca3"
               style={styles.cardIcon}
             />
@@ -949,31 +1046,37 @@ export default function LandingScreen() {
             </Text>
           </View>
           <View style={styles.featureRow}>
-            <Ionicons
-              name="create"
-              size={18}
-              color={isDark ? "#94A3B8" : "#555"}
-            />
+            <View style={styles.iconWrapper}>
+              <Ionicons
+                name="create"
+                size={ms(18)}
+                color={isDark ? "#94A3B8" : "#555"}
+              />
+            </View>
             <Text style={[styles.featureText, isDark && { color: "#CBD5E1" }]}>
               Easy Task Management – Add, edit, and delete items cleanly.
             </Text>
           </View>
           <View style={styles.featureRow}>
-            <Ionicons
-              name="mail"
-              size={18}
-              color={isDark ? "#94A3B8" : "#555"}
-            />
+            <View style={styles.iconWrapper}>
+              <Ionicons
+                name="mail"
+                size={ms(18)}
+                color={isDark ? "#94A3B8" : "#555"}
+              />
+            </View>
             <Text style={[styles.featureText, isDark && { color: "#CBD5E1" }]}>
               Daily Email Reminders – Stay on track with pending obligations.
             </Text>
           </View>
           <View style={styles.featureRow}>
-            <Ionicons
-              name="cloud-upload"
-              size={18}
-              color={isDark ? "#94A3B8" : "#555"}
-            />
+            <View style={styles.iconWrapper}>
+              <Ionicons
+                name="cloud-upload"
+                size={ms(18)}
+                color={isDark ? "#94A3B8" : "#555"}
+              />
+            </View>
             <Text style={[styles.featureText, isDark && { color: "#CBD5E1" }]}>
               Secure Cloud Backups – Never lose your data layout updates.
             </Text>
@@ -986,43 +1089,57 @@ export default function LandingScreen() {
             How to manage your Tasks:
           </Text>
           <View style={styles.stepRow}>
-            <Ionicons name="log-in-outline" size={20} color="#4ecca3" />
+            <View style={styles.iconWrapper}>
+              <Ionicons name="log-in-outline" size={ms(20)} color="#4ecca3" />
+            </View>
             <Text style={[styles.stepText, isDark && { color: "#CBD5E1" }]}>
               1. Tap "Get Started" or log into your account.
             </Text>
           </View>
           <View style={styles.stepRow}>
-            <Ionicons name="add-circle-outline" size={20} color="#4ecca3" />
+            <View style={styles.iconWrapper}>
+              <Ionicons
+                name="add-circle-outline"
+                size={ms(20)}
+                color="#4ecca3"
+              />
+            </View>
             <Text style={[styles.stepText, isDark && { color: "#CBD5E1" }]}>
               2. Click on "+Add" to insert new tasks.
             </Text>
           </View>
           <View style={styles.stepRow}>
-            <MaterialCommunityIcons
-              name="checkbox-marked-circle-outline"
-              size={20}
-              color="#4ecca3"
-            />
+            <View style={styles.iconWrapper}>
+              <MaterialCommunityIcons
+                name="checkbox-marked-circle-outline"
+                size={ms(20)}
+                color="#4ecca3"
+              />
+            </View>
             <Text style={[styles.stepText, isDark && { color: "#CBD5E1" }]}>
               3. Check them off as completed.
             </Text>
           </View>
           <View style={styles.stepRow}>
-            <MaterialCommunityIcons
-              name="pencil-outline"
-              size={20}
-              color="#4ecca3"
-            />
+            <View style={styles.iconWrapper}>
+              <MaterialCommunityIcons
+                name="pencil-outline"
+                size={ms(20)}
+                color="#4ecca3"
+              />
+            </View>
             <Text style={[styles.stepText, isDark && { color: "#CBD5E1" }]}>
               4. Edit tasks anytime using the pencil icon.
             </Text>
           </View>
           <View style={styles.stepRow}>
-            <MaterialCommunityIcons
-              name="trash-can-outline"
-              size={20}
-              color="#4ecca3"
-            />
+            <View style={styles.iconWrapper}>
+              <MaterialCommunityIcons
+                name="trash-can-outline"
+                size={ms(20)}
+                color="#4ecca3"
+              />
+            </View>
             <Text style={[styles.stepText, isDark && { color: "#CBD5E1" }]}>
               5. Delete tasks permanently using the trash icon.
             </Text>
@@ -1041,7 +1158,7 @@ export default function LandingScreen() {
             style={styles.dashboardBtn}
             onPress={() => router.push("/dashboard")}
           >
-            <Ionicons name="speedometer-outline" size={20} color="#fff" />
+            <Ionicons name="speedometer-outline" size={ms(20)} color="#fff" />
             <Text style={styles.btnText}>Go to Dashboard</Text>
           </TouchableOpacity>
         ) : (
@@ -1049,7 +1166,7 @@ export default function LandingScreen() {
             style={styles.guestLoginBtn}
             onPress={() => setGuestDialogVisible(true)}
           >
-            <Ionicons name="log-in-outline" size={20} color="#fff" />
+            <Ionicons name="log-in-outline" size={ms(20)} color="#fff" />
             <Text style={styles.btnText}>Get Started / Login</Text>
           </TouchableOpacity>
         )}
@@ -1063,223 +1180,287 @@ export default function LandingScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  statAccent: { position: "absolute", top: 0, left: 0, right: 0, height: 3 },
-  greetingCard: {
-    width: "100%",
-    backgroundColor: "#ffffff",
-    borderRadius: 14,
-    paddingVertical: 10,
-    paddingHorizontal: 16,
-    marginBottom: 14,
-    borderWidth: 1,
-    borderColor: "#e9ecef",
+function createStyles(
+  isDark: boolean,
+  r: {
+    s: (n: number) => number;
+    vs: (n: number) => number;
+    ms: (n: number, f?: number) => number;
+    isSmallScreen: boolean;
+    isShortScreen: boolean;
   },
-  greetingTopRow: { flexDirection: "row", alignItems: "center", gap: 8 },
-  greetingText: {
-    fontSize: 19,
-    fontWeight: "800",
-    color: "#1E293B",
-    letterSpacing: -0.3,
-  },
-  greetingSubtext: {
-    fontSize: 13,
-    color: "#64748B",
-    marginTop: 4,
-    lineHeight: 18,
-  },
-  warningBox: {
-    width: "100%",
-    backgroundColor: "#FFFBEB",
-    borderWidth: 1,
-    borderColor: "#FCD34D",
-    borderRadius: 12,
-    padding: 14,
-    marginTop: 14,
-  },
-  warningHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    marginBottom: 6,
-  },
-  warningTitle: { fontSize: 14, fontWeight: "800", color: "#B45309" },
-  warningText: {
-    fontSize: 13,
-    color: "#78350F",
-    lineHeight: 19,
-    marginBottom: 4,
-  },
-  signedInBanner: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: "#e8f5e9",
-    borderColor: "#2e7d32",
-    borderWidth: 1.5,
-    paddingVertical: 8,
-    paddingHorizontal: 18,
-    borderRadius: 30,
-    marginTop: 15,
-    marginBottom: 0,
-    alignSelf: "center",
-    gap: 10,
-  },
-  signedInText: { fontSize: 15, color: "#1b5e20" },
-  container: { flex: 1, paddingHorizontal: 15 },
-  scrollContainer: { padding: 20, paddingBottom: 30, alignItems: "center" },
-  statsGrid: {
-    width: "100%",
-    flexDirection: "row",
-    flexWrap: "wrap",
-    justifyContent: "space-between",
-    marginBottom: 10,
-  },
-  statCard: {
-    width: "31%",
-    marginBottom: 10,
-    backgroundColor: "#ffffff",
-    borderRadius: 14,
-    paddingVertical: 16,
-    paddingHorizontal: 6,
-    alignItems: "center",
-    borderWidth: 1,
-    borderColor: "#e9ecef",
-    elevation: 2,
-    position: "relative",
-    overflow: "hidden",
-  },
-  statValue: {
-    fontSize: 20,
-    fontWeight: "800",
-    color: "#1E293B",
-    letterSpacing: -0.5,
-    textAlign: "center",
-  },
-  statLabel: {
-    fontSize: 13,
-    fontWeight: "700",
-    color: "#64748B",
-    marginTop: 4,
-    textAlign: "center",
-  },
-  statCaption: {
-    fontSize: 10,
-    fontWeight: "600",
-    color: "#94A3B8",
-    marginTop: 2,
-    textTransform: "uppercase",
-    letterSpacing: 0.5,
-    textAlign: "center",
-  },
-  card: {
-    width: "100%",
-    padding: 20,
-    backgroundColor: "#ffffff",
-    borderRadius: 15,
-    marginBottom: 20,
-    borderWidth: 1,
-    borderColor: "#e9ecef",
-    elevation: 2,
-  },
-  cardHeader: { flexDirection: "row", alignItems: "center", marginBottom: 15 },
-  cardIcon: { marginRight: 10 },
-  cardTitle: { fontWeight: "bold", fontSize: 18, color: "#2c3e50" },
-  featureRow: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    marginBottom: 12,
-  },
-  featureText: { flex: 1, marginLeft: 10, lineHeight: 20, color: "#444" },
-  stepsBox: {
-    width: "100%",
-    paddingHorizontal: 10,
-    marginBottom: 30,
-    alignItems: "flex-start",
-  },
-  stepsTitle: {
-    fontWeight: "700",
-    fontSize: 16,
-    color: "#2c3e50",
-    marginBottom: 15,
-  },
-  stepRow: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    marginBottom: 12,
-    paddingRight: 10,
-  },
-  stepText: {
-    flex: 1,
-    fontSize: 14,
-    color: "#555",
-    lineHeight: 20,
-    marginLeft: 10,
-  },
-  bottomActionContainer: {
-    paddingHorizontal: 20,
-    paddingVertical: 15,
-    backgroundColor: "#fff",
-    borderTopWidth: 1,
-    borderTopColor: "#e9ecef",
-  },
-  dashboardBtn: {
-    width: "100%",
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: "#0300a8",
-    padding: 14,
-    borderRadius: 10,
-    gap: 6,
-  },
-  guestLoginBtn: {
-    width: "100%",
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: "#2ecc71",
-    padding: 14,
-    borderRadius: 10,
-    gap: 6,
-  },
-  btnText: { color: "#fff", fontWeight: "bold", fontSize: 15 },
-  errorContainer: {
-    flex: 1,
-    justifyContent: "center",
-    alignItems: "center",
-    paddingHorizontal: 30,
-  },
-  errorTitle: {
-    color: "#ffffff",
-    fontSize: 22,
-    fontWeight: "800",
-    marginBottom: 10,
-    textAlign: "center",
-  },
-  errorSubtext: {
-    color: "#a4b0be",
-    fontSize: 15,
-    textAlign: "center",
-    lineHeight: 22,
-    marginBottom: 30,
-  },
-  statIconCircle: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    alignItems: "center",
-    justifyContent: "center",
-    marginBottom: 12,
-  },
-  retryBtn: {
-    backgroundColor: "#4ecca3",
-    paddingVertical: 14,
-    paddingHorizontal: 36,
-    borderRadius: 12,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-  },
-  retryBtnText: { color: "#1a1a2e", fontWeight: "bold", fontSize: 15 },
-});
+) {
+  const { s, vs, ms, isSmallScreen, isShortScreen } = r;
+
+  return StyleSheet.create({
+    statAccent: {
+      position: "absolute",
+      top: 0,
+      left: 0,
+      right: 0,
+      height: s(3),
+    },
+
+    greetingCard: {
+      width: "100%",
+      backgroundColor: "#ffffff",
+      borderRadius: s(14),
+      paddingVertical: vs(10),
+      paddingHorizontal: s(16),
+      marginBottom: vs(14),
+      borderWidth: 1,
+      borderColor: "#e9ecef",
+    },
+    greetingTopRow: { flexDirection: "row", alignItems: "center", gap: s(8) },
+    greetingText: {
+      fontSize: ms(isSmallScreen ? 17 : 19),
+      fontWeight: "800",
+      color: "#1E293B",
+      letterSpacing: -0.3,
+      flexShrink: 1,
+    },
+    greetingSubtext: {
+      fontSize: ms(13),
+      color: "#64748B",
+      marginTop: vs(4),
+      lineHeight: ms(18),
+    },
+
+    warningBox: {
+      width: "100%",
+      backgroundColor: "#FFFBEB",
+      borderWidth: 1,
+      borderColor: "#FCD34D",
+      borderRadius: s(12),
+      padding: s(14),
+      marginTop: vs(14),
+    },
+    warningHeader: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: s(8),
+      marginBottom: vs(6),
+    },
+    warningTitle: { fontSize: ms(14), fontWeight: "800", color: "#B45309" },
+    warningText: {
+      fontSize: ms(13),
+      color: "#78350F",
+      lineHeight: ms(19),
+      marginBottom: vs(4),
+    },
+
+    signedInBanner: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: "#e8f5e9",
+      borderColor: "#2e7d32",
+      borderWidth: 1.5,
+      paddingVertical: vs(8),
+      paddingHorizontal: s(18),
+      borderRadius: s(30),
+      marginTop: vs(15),
+      marginBottom: 0,
+      alignSelf: "center",
+      gap: s(10),
+    },
+    signedInText: { fontSize: ms(15), color: "#1b5e20" },
+
+    container: { flex: 1, paddingHorizontal: s(15) },
+    scrollContainer: {
+      padding: s(20),
+      paddingBottom: vs(30),
+      alignItems: "center",
+    },
+
+    statsGrid: {
+      width: "100%",
+      flexDirection: "row",
+      flexWrap: "wrap",
+      justifyContent: "space-between",
+      marginBottom: vs(10),
+    },
+    statCard: {
+      width: isSmallScreen ? "48%" : "31%",
+      marginBottom: vs(10),
+      backgroundColor: "#ffffff",
+      borderRadius: s(14),
+      paddingVertical: vs(16),
+      paddingHorizontal: s(6),
+      alignItems: "center",
+      borderWidth: 1,
+      borderColor: "#e9ecef",
+      elevation: 2,
+      position: "relative",
+      overflow: "hidden",
+    },
+    statValue: {
+      fontSize: ms(isSmallScreen ? 17 : 20),
+      fontWeight: "800",
+      color: "#1E293B",
+      letterSpacing: -0.5,
+      textAlign: "center",
+    },
+    statLabel: {
+      fontSize: ms(isSmallScreen ? 11 : 13),
+      fontWeight: "700",
+      color: "#64748B",
+      marginTop: vs(4),
+      textAlign: "center",
+    },
+    statCaption: {
+      fontSize: ms(isSmallScreen ? 9 : 10),
+      fontWeight: "600",
+      color: "#94A3B8",
+      marginTop: vs(2),
+      textTransform: "uppercase",
+      letterSpacing: 0.5,
+      textAlign: "center",
+    },
+    statIconCircle: {
+      width: s(36),
+      height: s(36),
+      borderRadius: s(18),
+      alignItems: "center",
+      justifyContent: "center",
+      marginBottom: vs(8),
+    },
+
+    card: {
+      width: "100%",
+      padding: s(20),
+      backgroundColor: "#ffffff",
+      borderRadius: s(15),
+      marginBottom: vs(20),
+      borderWidth: 1,
+      borderColor: "#e9ecef",
+      elevation: 2,
+    },
+    cardHeader: {
+      flexDirection: "row",
+      alignItems: "center",
+      marginBottom: vs(15),
+    },
+    cardIcon: { marginRight: s(10) },
+    cardTitle: { fontWeight: "bold", fontSize: ms(18), color: "#2c3e50" },
+
+    featureRow: {
+      flexDirection: "row",
+      alignItems: "flex-start",
+      marginBottom: vs(12),
+    },
+    featureText: {
+      flex: 1,
+      lineHeight: ms(20),
+      color: "#444",
+      fontSize: ms(14),
+    },
+
+    // 🟢 Added Wrapper for perfect alignment
+    iconWrapper: {
+      height: ms(20), // Exactly matches lineHeight of featureText and stepText
+      justifyContent: "center",
+      alignItems: "center",
+      marginRight: s(10),
+    },
+
+    stepsBox: {
+      width: "100%",
+      paddingHorizontal: s(10),
+      marginBottom: vs(30),
+      alignItems: "flex-start",
+    },
+    stepsTitle: {
+      fontWeight: "700",
+      fontSize: ms(16),
+      color: "#2c3e50",
+      marginBottom: vs(15),
+    },
+    stepRow: {
+      flexDirection: "row",
+      alignItems: "flex-start",
+      marginBottom: vs(12),
+      paddingRight: s(10),
+    },
+    stepText: {
+      flex: 1,
+      fontSize: ms(14),
+      color: "#555",
+      lineHeight: ms(20),
+    },
+
+    bottomActionContainer: {
+      paddingHorizontal: s(20),
+      paddingVertical: vs(15),
+      backgroundColor: "#fff",
+      borderTopWidth: 1,
+      borderTopColor: "#e9ecef",
+    },
+    dashboardBtn: {
+      width: "100%",
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: "#0300a8",
+      padding: vs(14),
+      borderRadius: s(10),
+      gap: s(6),
+    },
+    guestLoginBtn: {
+      width: "100%",
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: "#2ecc71",
+      padding: vs(14),
+      borderRadius: s(10),
+      gap: s(6),
+    },
+    btnText: { color: "#fff", fontWeight: "bold", fontSize: ms(15) },
+
+    errorContainer: {
+      flex: 1,
+      justifyContent: "center",
+      alignItems: "center",
+      paddingHorizontal: s(30),
+    },
+    errorTitle: {
+      color: "#ffffff",
+      fontSize: ms(22),
+      fontWeight: "800",
+      marginBottom: vs(10),
+      textAlign: "center",
+    },
+    errorSubtext: {
+      color: "#a4b0be",
+      fontSize: ms(15),
+      textAlign: "center",
+      lineHeight: ms(22),
+      marginBottom: vs(30),
+    },
+    retryBtn: {
+      backgroundColor: "#4ecca3",
+      paddingVertical: vs(14),
+      paddingHorizontal: s(36),
+      borderRadius: s(12),
+      flexDirection: "row",
+      alignItems: "center",
+      gap: s(8),
+    },
+    retryBtnText: { color: "#1a1a2e", fontWeight: "bold", fontSize: ms(15) },
+
+    // 🟢 Festival Loading Styles
+    festivalPlaceholder: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      paddingVertical: vs(20),
+      gap: s(8),
+      width: "100%",
+    },
+    festivalLoadingText: {
+      fontSize: ms(14),
+      fontWeight: "600",
+    },
+  });
+}
