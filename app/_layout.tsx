@@ -45,6 +45,7 @@ LogBox.ignoreLogs([
 ExpoSplashScreen.preventAutoHideAsync();
 const isExpoGo = Constants.appOwnership === "expo";
 const API_BASE = process.env.EXPO_PUBLIC_BASE_API;
+const APP_VERSION = Constants.expoConfig?.version ?? "1.0.0";
 
 let Notifications: any = null;
 if (!isExpoGo) {
@@ -437,12 +438,7 @@ function MainLayout() {
           <NavItem icon="people" label="Teams" path="/teams" isDark={isDark} />
           <NavItem icon="walk" label="Steps" path="/steps" isDark={isDark} />
           <NavItem icon="play-circle" label="Reels" path="/reels" isDark={isDark} />
-          <NavItem
-            icon="bar-chart"
-            label="History"
-            path="/history"
-            isDark={isDark}
-          />
+
           <NavItem
             icon="list"
             label="Tasks"
@@ -651,6 +647,7 @@ function MainLayout() {
                       style={{ marginRight: 14 }}
                     />
                     <Text style={styles.menuTextLogout}>Sign Out</Text>
+
                   </TouchableOpacity>
                 </View>
               </>
@@ -693,6 +690,11 @@ function MainLayout() {
                 </TouchableOpacity>
               </>
             )}
+
+            <Text style={[styles.versionText, isDark && { color: "#64748B" }]}>
+              Version {APP_VERSION}
+            </Text>
+
           </View>
         </TouchableOpacity>
       </Modal>
@@ -1298,6 +1300,13 @@ export default function Layout() {
 }
 
 const styles = StyleSheet.create({
+  versionText: {
+    marginTop: 14,
+    fontSize: 14,
+    fontWeight: "500",
+    color: "#94A3B8",
+    textAlign: "center",
+  },
   logoutModalOverlay: {
     flex: 1,
     backgroundColor: "rgba(15, 23, 42, 0.68)",
@@ -1551,7 +1560,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     paddingVertical: 14,
     borderBottomWidth: 1,
-    borderBottomColor: "#F1F5F9",
+    borderBottomColor: "#4d4e4e",
   },
   menuItemLogout: {
     flexDirection: "row",

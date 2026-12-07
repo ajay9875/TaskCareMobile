@@ -57,6 +57,23 @@ function getTimeGreeting(date: Date = new Date()): TimeGreeting {
   return { label: "Good night", icon: "moon-outline", accentColor: "#1E293B" };
 }
 
+type PublicStats = {
+  total_users: number;
+  total_steps: number;
+  tasks_handled: number;
+  total_teams: number;
+  total_api_calls: number;
+  total_reel_seconds: number;
+  display: {
+    total_users: string;
+    total_steps: string;
+    tasks_handled: string;
+    total_teams: string;
+    total_api_calls: string;
+    total_reel_time: string;
+  };
+};
+
 export default function LandingScreen() {
   const router = useRouter();
   const API_BASE = process.env.EXPO_PUBLIC_BASE_API;
@@ -85,23 +102,10 @@ export default function LandingScreen() {
     getTimeGreeting(),
   );
 
-  // 🟢 Added state to track FestivalBlock loading (you can also pass this as a prop to FestivalBlock if it accepts one)
+  // 🟢 Track FestivalBlock loading
   const [isFestivalLoading, setIsFestivalLoading] = useState(true);
 
-  const [publicStats, setPublicStats] = useState<{
-    total_users: number;
-    total_steps: number;
-    tasks_handled: number;
-    total_teams: number;
-    total_api_calls: number;
-    display: {
-      total_users: string;
-      total_steps: string;
-      tasks_handled: string;
-      total_teams: string;
-      total_api_calls: string;
-    };
-  } | null>(null);
+  const [publicStats, setPublicStats] = useState<PublicStats | null>(null);
 
   const loadHomeData = useCallback(
     async (isRefresh = false) => {
@@ -138,6 +142,7 @@ export default function LandingScreen() {
           tasks_handled: Number(data.tasks_handled) || 0,
           total_teams: Number(data.total_teams) || 0,
           total_api_calls: Number(data.total_api_calls) || 0,
+          total_reel_seconds: Number(data.total_reel_seconds) || 0,
           display: {
             total_users:
               data.display?.total_users ?? String(data.total_users ?? 0),
@@ -150,6 +155,7 @@ export default function LandingScreen() {
             total_api_calls:
               data.display?.total_api_calls ??
               String(data.total_api_calls ?? 0),
+            total_reel_time: data.display?.total_reel_time ?? "0s",
           },
         });
 
@@ -163,7 +169,6 @@ export default function LandingScreen() {
       } finally {
         setLoading(false);
         setRefreshing(false);
-        // 🟢 Mark festival loading as false after data fetch
         setIsFestivalLoading(false);
       }
     },
@@ -174,6 +179,46 @@ export default function LandingScreen() {
     useCallback(() => {
       loadHomeData();
     }, [loadHomeData]),
+  );
+
+  // Small helper so every stat card renders identically
+  const renderStat = (opts: {
+    key: string;
+    accent: string;
+    icon: React.ReactNode;
+    value: string;
+    label: string;
+    caption: string;
+    fitValue?: boolean;
+  }) => (
+    <View
+      key={opts.key}
+      style={[
+        styles.statCard,
+        isDark && { backgroundColor: "#1E293B", borderColor: "#334155" },
+      ]}
+    >
+      <View style={[styles.statAccent, { backgroundColor: opts.accent }]} />
+      <View
+        style={[styles.statIconCircle, { backgroundColor: opts.accent + "18" }]}
+      >
+        {opts.icon}
+      </View>
+      <Text
+        style={[styles.statValue, isDark && { color: "#F8FAFC" }]}
+        maxFontSizeMultiplier={maxFontSizeMultiplier}
+        numberOfLines={opts.fitValue ? 1 : undefined}
+        adjustsFontSizeToFit={!!opts.fitValue}
+      >
+        {opts.value}
+      </Text>
+      <Text style={[styles.statLabel, isDark && { color: "#94A3B8" }]}>
+        {opts.label}
+      </Text>
+      <Text style={[styles.statCaption, isDark && { color: "#64748B" }]}>
+        {opts.caption}
+      </Text>
+    </View>
   );
 
   if (loading && !hasLoadedSuccessfully) {
@@ -328,246 +373,96 @@ export default function LandingScreen() {
 
         {/* ⭐ TRUST METRICS */}
         <View style={styles.statsGrid}>
-          {publicStats?.total_steps > 0 && (
-            <View
-              style={[
-                styles.statCard,
-                { order: 1 },
-                isDark && {
-                  backgroundColor: "#1E293B",
-                  borderColor: "#334155",
-                },
-              ]}
-            >
-              <View
-                style={[styles.statAccent, { backgroundColor: "#4ecca3" }]}
-              />
-              <View
-                style={[
-                  styles.statIconCircle,
-                  { backgroundColor: "#4ecca3" + "18" },
-                ]}
-              >
+          {(publicStats?.total_steps ?? 0) > 0 &&
+            renderStat({
+              key: "steps",
+              accent: "#4ecca3",
+              icon: (
                 <Ionicons
                   name="footsteps-outline"
                   size={ms(18)}
                   color="#4ecca3"
                 />
-              </View>
-              <Text
-                style={[styles.statValue, isDark && { color: "#F8FAFC" }]}
-                maxFontSizeMultiplier={maxFontSizeMultiplier}
-              >
-                {publicStats.display.total_steps}
-              </Text>
-              <Text style={[styles.statLabel, isDark && { color: "#94A3B8" }]}>
-                Steps
-              </Text>
-              <Text
-                style={[styles.statCaption, isDark && { color: "#64748B" }]}
-              >
-                Tracked
-              </Text>
-            </View>
-          )}
+              ),
+              value: publicStats!.display.total_steps,
+              label: "Steps",
+              caption: "Tracked",
+            })}
 
-          {publicStats?.total_api_calls > 0 && (
-            <View
-              style={[
-                styles.statCard,
-                { order: 2 },
-                isDark && {
-                  backgroundColor: "#1E293B",
-                  borderColor: "#334155",
-                },
-              ]}
-            >
-              <View
-                style={[styles.statAccent, { backgroundColor: "#8B5CF6" }]}
-              />
-              <View
-                style={[
-                  styles.statIconCircle,
-                  { backgroundColor: "#8B5CF6" + "18" },
-                ]}
-              >
+          {(publicStats?.total_api_calls ?? 0) > 0 &&
+            renderStat({
+              key: "api",
+              accent: "#8B5CF6",
+              icon: (
                 <MaterialCommunityIcons
                   name="server-network"
                   size={ms(18)}
                   color="#8B5CF6"
                 />
-              </View>
-              <Text
-                style={[styles.statValue, isDark && { color: "#F8FAFC" }]}
-                maxFontSizeMultiplier={maxFontSizeMultiplier}
-              >
-                {publicStats.display.total_api_calls}
-              </Text>
-              <Text style={[styles.statLabel, isDark && { color: "#94A3B8" }]}>
-                API Calls
-              </Text>
-              <Text
-                style={[styles.statCaption, isDark && { color: "#64748B" }]}
-              >
-                Handled
-              </Text>
-            </View>
-          )}
+              ),
+              value: publicStats!.display.total_api_calls,
+              label: "API Calls",
+              caption: "Handled",
+            })}
 
-          {publicStats?.total_users > 0 && (
-            <View
-              style={[
-                styles.statCard,
-                { order: 3 },
-                isDark && {
-                  backgroundColor: "#1E293B",
-                  borderColor: "#334155",
-                },
-              ]}
-            >
-              <View
-                style={[styles.statAccent, { backgroundColor: "#0300a8" }]}
-              />
-              <View
-                style={[
-                  styles.statIconCircle,
-                  { backgroundColor: "#0300a8" + "18" },
-                ]}
-              >
+          {(publicStats?.total_reel_seconds ?? 0) > 0 &&
+            renderStat({
+              key: "reels",
+              accent: "#DB2777",
+              icon: (
+                <Ionicons
+                  name="play-circle-outline"
+                  size={ms(18)}
+                  color="#DB2777"
+                />
+              ),
+              value: publicStats!.display.total_reel_time,
+              label: "Reels",
+              caption: "Watched",
+              fitValue: true,
+            })}
+
+          {(publicStats?.total_users ?? 0) > 0 &&
+            renderStat({
+              key: "users",
+              accent: "#0300a8",
+              icon: (
                 <Ionicons
                   name="people-outline"
                   size={ms(18)}
                   color={isDark ? "#818CF8" : "#4F46E5"}
                 />
-              </View>
-              <Text
-                style={[styles.statValue, isDark && { color: "#F8FAFC" }]}
-                maxFontSizeMultiplier={maxFontSizeMultiplier}
-              >
-                {publicStats.display.total_users}
-              </Text>
-              <Text style={[styles.statLabel, isDark && { color: "#94A3B8" }]}>
-                Users
-              </Text>
-              <Text
-                style={[styles.statCaption, isDark && { color: "#64748B" }]}
-              >
-                Registered
-              </Text>
-            </View>
-          )}
+              ),
+              value: publicStats!.display.total_users,
+              label: "Users",
+              caption: "Registered",
+            })}
 
-          {publicStats?.total_teams > 0 && (
-            <View
-              style={[
-                styles.statCard,
-                { order: 4 },
-                isDark && {
-                  backgroundColor: "#1E293B",
-                  borderColor: "#334155",
-                },
-              ]}
-            >
-              <View
-                style={[styles.statAccent, { backgroundColor: "#0EA5E9" }]}
-              />
-              <View
-                style={[
-                  styles.statIconCircle,
-                  { backgroundColor: "#0EA5E9" + "18" },
-                ]}
-              >
-                <Ionicons name="people" size={ms(18)} color="#0EA5E9" />
-              </View>
-              <Text
-                style={[styles.statValue, isDark && { color: "#F8FAFC" }]}
-                maxFontSizeMultiplier={maxFontSizeMultiplier}
-              >
-                {publicStats.display.total_teams}
-              </Text>
-              <Text style={[styles.statLabel, isDark && { color: "#94A3B8" }]}>
-                Teams
-              </Text>
-              <Text
-                style={[styles.statCaption, isDark && { color: "#64748B" }]}
-              >
-                Active
-              </Text>
-            </View>
-          )}
+          {(publicStats?.total_teams ?? 0) > 0 &&
+            renderStat({
+              key: "teams",
+              accent: "#0EA5E9",
+              icon: <Ionicons name="people" size={ms(18)} color="#0EA5E9" />,
+              value: publicStats!.display.total_teams,
+              label: "Teams",
+              caption: "Active",
+            })}
 
-          {publicStats?.tasks_handled > 0 && (
-            <View
-              style={[
-                styles.statCard,
-                { order: 5 },
-                isDark && {
-                  backgroundColor: "#1E293B",
-                  borderColor: "#334155",
-                },
-              ]}
-            >
-              <View
-                style={[styles.statAccent, { backgroundColor: "#e67e22" }]}
-              />
-              <View
-                style={[
-                  styles.statIconCircle,
-                  { backgroundColor: "#e67e22" + "18" },
-                ]}
-              >
+          {(publicStats?.tasks_handled ?? 0) > 0 &&
+            renderStat({
+              key: "tasks",
+              accent: "#e67e22",
+              icon: (
                 <Ionicons
                   name="briefcase-outline"
                   size={ms(18)}
                   color="#e67e22"
                 />
-              </View>
-              <Text
-                style={[styles.statValue, isDark && { color: "#F8FAFC" }]}
-                maxFontSizeMultiplier={maxFontSizeMultiplier}
-              >
-                {publicStats.display.tasks_handled}
-              </Text>
-              <Text style={[styles.statLabel, isDark && { color: "#94A3B8" }]}>
-                Tasks
-              </Text>
-              <Text
-                style={[styles.statCaption, isDark && { color: "#64748B" }]}
-              >
-                Managed
-              </Text>
-            </View>
-          )}
-
-          <View
-            style={[
-              styles.statCard,
-              { order: 6 },
-              isDark && { backgroundColor: "#1E293B", borderColor: "#334155" },
-            ]}
-          >
-            <View style={[styles.statAccent, { backgroundColor: "#2ecc71" }]} />
-            <View
-              style={[
-                styles.statIconCircle,
-                { backgroundColor: "#2ecc71" + "18" },
-              ]}
-            >
-              <Ionicons name="shield-checkmark" size={ms(18)} color="#2ecc71" />
-            </View>
-            <Text
-              style={[styles.statValue, isDark && { color: "#F8FAFC" }]}
-              maxFontSizeMultiplier={maxFontSizeMultiplier}
-            >
-              100%
-            </Text>
-            <Text style={[styles.statLabel, isDark && { color: "#94A3B8" }]}>
-              Safe
-            </Text>
-            <Text style={[styles.statCaption, isDark && { color: "#64748B" }]}>
-              Encrypted
-            </Text>
-          </View>
+              ),
+              value: publicStats!.display.tasks_handled,
+              label: "Tasks",
+              caption: "Managed",
+            })}
         </View>
 
         {/* Fitness Tracker Card */}
@@ -1194,7 +1089,7 @@ function createStyles(
     isShortScreen: boolean;
   },
 ) {
-  const { s, vs, ms, isSmallScreen, isShortScreen } = r;
+  const { s, vs, ms, isSmallScreen } = r;
 
   return StyleSheet.create({
     statAccent: {
@@ -1360,9 +1255,8 @@ function createStyles(
       fontSize: ms(14),
     },
 
-    // 🟢 Added Wrapper for perfect alignment
     iconWrapper: {
-      height: ms(20), // Exactly matches lineHeight of featureText and stepText
+      height: ms(20),
       justifyContent: "center",
       alignItems: "center",
       marginRight: s(10),
@@ -1453,7 +1347,6 @@ function createStyles(
     },
     retryBtnText: { color: "#1a1a2e", fontWeight: "bold", fontSize: ms(15) },
 
-    // 🟢 Festival Loading Styles
     festivalPlaceholder: {
       flexDirection: "row",
       alignItems: "center",

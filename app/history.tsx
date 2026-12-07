@@ -149,6 +149,17 @@ export default function HistoryScreen() {
           <View style={styles.stripMetricDivider} />
           <View style={styles.stripMetric}>
             <MaterialCommunityIcons
+              name="play-circle-outline"
+              size={16}
+              color={c.accentText}
+            />
+            <Text style={styles.stripLabel}>REELS</Text>
+            <Text style={styles.stripVal}>{summary?.reel_time ?? "0s"}</Text>
+          </View>
+          <View style={styles.stripMetricDivider} />
+
+          <View style={styles.stripMetric}>
+            <MaterialCommunityIcons
               name="calendar-check"
               size={16}
               color={c.accentText}
@@ -199,7 +210,50 @@ export default function HistoryScreen() {
 
     return (
       <View style={styles.card}>
-        <Text style={styles.dateText}>{item.date_full ?? item.date}</Text>
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+            marginBottom: 10,
+          }}
+        >
+          <Text style={[styles.dateText, { marginBottom: 0 }]}>
+            {item.date_full ?? item.date}
+          </Text>
+          {item.reel_seconds > 0 && (
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+            <Ionicons name="play-circle" size={16} color={"#f82cff"} />
+            <Text
+              style={[
+                styles.stripLabel,
+                {
+                  fontWeight: "800",
+                  includeFontPadding: false,
+                  lineHeight: 16,
+                  marginTop: 0,
+                  marginBottom: 0,
+                },
+              ]}
+            >
+              {item.reel_time}
+            </Text>
+            <Text
+              style={[
+                styles.stripLabel,
+                {
+                  includeFontPadding: false,
+                  lineHeight: 16,
+                  marginTop: 0,
+                  marginBottom: 0,
+                },
+              ]}
+            >
+              Reel Watched
+            </Text>
+          </View>
+          )}
+        </View>
 
         <View style={styles.modeSplitRow}>
           <View style={[styles.modeColumn, { flex: 1.1 }]}>
