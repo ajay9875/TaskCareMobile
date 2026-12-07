@@ -33,21 +33,21 @@ type TimeGreeting = {
 function getTimeGreeting(date: Date = new Date()): TimeGreeting {
   const hour = date.getHours();
 
-  if (hour >= 5 && hour < 12) {
+  if (hour >= 4 && hour < 12) {
     return {
       label: "Good morning",
       icon: "sunny-outline",
       accentColor: "#D97706",
     };
   }
-  if (hour >= 12 && hour < 17) {
+  if (hour >= 12 && hour < 16) {
     return {
       label: "Good afternoon",
       icon: "partly-sunny-outline",
       accentColor: "#0284C7",
     };
   }
-  if (hour >= 17 && hour < 21) {
+  if (hour >= 16 && hour < 20) {
     return {
       label: "Good evening",
       icon: "cloudy-night-outline",
@@ -279,26 +279,6 @@ export default function LandingScreen() {
           />
         }
       >
-        {/* 🟢 Festival Block Loading Fallback */}
-        {isFestivalLoading ? (
-          <View style={styles.festivalPlaceholder}>
-            <ActivityIndicator
-              size="small"
-              color={isDark ? "#4ecca3" : "#2e7d32"}
-            />
-            <Text
-              style={[
-                styles.festivalLoadingText,
-                isDark && { color: "#94A3B8" },
-              ]}
-            >
-              Festival loading...
-            </Text>
-          </View>
-        ) : (
-          <FestivalBlock />
-        )}
-
         <View
           style={[
             styles.greetingCard,
@@ -325,6 +305,26 @@ export default function LandingScreen() {
               : "Track daily steps, team challenges, and tasks effortlessly."}
           </Text>
         </View>
+
+        {/* 🟢 Festival Block Loading Fallback */}
+        {isFestivalLoading ? (
+          <View style={styles.festivalPlaceholder}>
+            <ActivityIndicator
+              size="small"
+              color={isDark ? "#4ecca3" : "#2e7d32"}
+            />
+            <Text
+              style={[
+                styles.festivalLoadingText,
+                isDark && { color: "#94A3B8" },
+              ]}
+            >
+              Festival loading...
+            </Text>
+          </View>
+        ) : (
+          <FestivalBlock />
+        )}
 
         {/* ⭐ TRUST METRICS */}
         <View style={styles.statsGrid}>
@@ -434,7 +434,11 @@ export default function LandingScreen() {
                   { backgroundColor: "#0300a8" + "18" },
                 ]}
               >
-                <Ionicons name="people-outline" size={ms(18)} color="#0300a8" />
+                <Ionicons
+                  name="people-outline"
+                  size={ms(18)}
+                  color={isDark ? "#818CF8" : "#4F46E5"}
+                />
               </View>
               <Text
                 style={[styles.statValue, isDark && { color: "#F8FAFC" }]}

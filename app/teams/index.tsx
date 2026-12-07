@@ -14,10 +14,12 @@ import {
   Text,
   TextInput,
   TouchableOpacity,
+  useWindowDimensions,
   View,
 } from "react-native";
 import { useAuth } from "../../context/AuthContext";
-import { useTheme } from "../../context/ThemeContext"; // ✅ Added
+import { useTheme } from "../../context/ThemeContext";
+import { useResponsive } from "../../hooks/useResponsive";
 
 const API_BASE = process.env.EXPO_PUBLIC_BASE_API;
 const MAX_TEAMS = 10;
@@ -65,9 +67,16 @@ export default function MyTeamScreen() {
   const [teams, setTeams] = useState<any[]>([]);
   const [selectedTeamId, setSelectedTeamId] = useState<number | null>(null);
 
-  // ✅ Theme
+  // Theme
   const { theme } = useTheme();
   const isDark = theme === "dark";
+
+  // Responsive
+  const { s, vs, ms, isSmallScreen } = useResponsive();
+  const { width: windowWidth } = useWindowDimensions();
+  const isNarrow = isSmallScreen || windowWidth < 390;
+
+  const styles = useMemo(() => createStyles({ s, vs, ms }), [s, vs, ms]);
 
   const [fetchError, setFetchError] = useState(false);
   const [teamName, setTeamName] = useState("");
@@ -99,6 +108,10 @@ export default function MyTeamScreen() {
   } | null>(null);
   const [deleteConfirmText, setDeleteConfirmText] = useState("");
   const [isDeleting, setIsDeleting] = useState(false);
+
+  const [leaveModalVisible, setLeaveModalVisible] = useState(false);
+  const [leaveConfirmText, setLeaveConfirmText] = useState("");
+  const [isLeaving, setIsLeaving] = useState(false);
 
   const router = useRouter();
   const { prefill, team_id } = useLocalSearchParams<{
@@ -482,6 +495,35 @@ export default function MyTeamScreen() {
     }
   };
 
+  const executeLeaveTeam = async () => {
+    if (leaveConfirmText !== "EXIT" || !activeTeam) return;
+    const leftTeamName = activeTeam.name;
+    const teamId = activeTeam.id;
+
+    setIsLeaving(true);
+    try {
+      const res = await fetch(`${API_BASE}/teams/leave`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ team_id: teamId }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        Alert.alert("Error", data?.error || "Failed to leave team");
+        return;
+      }
+      setLeaveModalVisible(false);
+      setSelectedTeamId(null);
+      await fetchTeams();
+      Alert.alert("Left team", `You have left "${leftTeamName}".`);
+    } catch {
+      Alert.alert("Error", "Network error");
+    } finally {
+      setIsLeaving(false);
+    }
+  };
+
   if (fetchError && teams.length === 0) {
     return (
       <View
@@ -493,12 +535,12 @@ export default function MyTeamScreen() {
       >
         <MaterialCommunityIcons
           name="cloud-off-outline"
-          size={64}
+          size={ms(64)}
           color={isDark ? "#334155" : "#94A3B8"}
         />
         <Text
           style={{
-            fontSize: 16,
+            fontSize: ms(16),
             color: isDark ? "#94A3B8" : "#64748B",
             marginTop: 12,
             textAlign: "center",
@@ -606,16 +648,26 @@ export default function MyTeamScreen() {
         />
       }
     >
+    <View style={styles.topLinksRow}>
       <TouchableOpacity
-            style={styles.chatsLink}
-            onPress={() => router.push("/chats")}
-            activeOpacity={0.8}
-          >
-            <Ionicons name="chatbubbles-outline" size={18} color="#fff" />
-            <Text style={{ color: "#fff", fontWeight: "700", marginLeft: 6 }}>
-              My Chats
-            </Text>
+        style={[styles.topLink, { backgroundColor: "#10B981" }]}
+        onPress={() => router.push("/chats")}
+        activeOpacity={0.8}
+      >
+        <Ionicons name="chatbubbles-outline" size={ms(18)} color="#fff" />
+        <Text style={styles.topLinkText}>My Chats</Text>
       </TouchableOpacity>
+
+      <TouchableOpacity
+        style={[styles.topLink, { backgroundColor: "#DB2777" }]}
+        onPress={() => router.push("/reels")}
+        activeOpacity={0.8}
+      >
+        <Ionicons name="play-circle-outline" size={ms(18)} color="#fff" />
+        <Text style={styles.topLinkText}>Reels</Text>
+      </TouchableOpacity>
+    </View>
+      
       <View style={styles.switcherContainer}>
         <ScrollView
           horizontal
@@ -657,7 +709,7 @@ export default function MyTeamScreen() {
           >
             <Ionicons
               name="add"
-              size={20}
+              size={ms(20)}
               color={
                 selectedTeamId === null
                   ? "#fff"
@@ -689,7 +741,7 @@ export default function MyTeamScreen() {
           <View style={styles.teamStatItem}>
             <MaterialCommunityIcons
               name="account-group"
-              size={18}
+              size={ms(18)}
               color={isDark ? "#818CF8" : "#4F46E5"}
             />
             <Text
@@ -712,7 +764,7 @@ export default function MyTeamScreen() {
           <View style={styles.teamStatItem}>
             <MaterialCommunityIcons
               name="crown"
-              size={18}
+              size={ms(18)}
               color={isDark ? "#FCD34D" : "#D97706"}
             />
             <Text
@@ -735,7 +787,7 @@ export default function MyTeamScreen() {
           <View style={styles.teamStatItem}>
             <MaterialCommunityIcons
               name="account-multiple"
-              size={18}
+              size={ms(18)}
               color={isDark ? "#38BDF8" : "#0284C7"}
             />
             <Text
@@ -757,7 +809,7 @@ export default function MyTeamScreen() {
           <View style={styles.teamStatItem}>
             <MaterialCommunityIcons
               name="check-circle"
-              size={18}
+              size={ms(18)}
               color={isDark ? "#4ADE80" : "#16A34A"}
             />
             <Text
@@ -780,7 +832,7 @@ export default function MyTeamScreen() {
           <View style={styles.teamStatItem}>
             <MaterialCommunityIcons
               name="login"
-              size={18}
+              size={ms(18)}
               color={isDark ? "#38BDF8" : "#0284C7"}
             />
             <Text
@@ -805,7 +857,7 @@ export default function MyTeamScreen() {
           <View style={styles.teamStatItem}>
             <MaterialCommunityIcons
               name="format-list-numbered"
-              size={18}
+              size={ms(18)}
               color={isDark ? "#CBD5E1" : "#475569"}
             />
             <Text
@@ -836,7 +888,7 @@ export default function MyTeamScreen() {
             >
               <MaterialCommunityIcons
                 name="alert-circle"
-                size={40}
+                size={ms(40)}
                 color="#DC2626"
                 style={{ alignSelf: "center", marginBottom: 10 }}
               />
@@ -882,7 +934,7 @@ export default function MyTeamScreen() {
                   style={styles.btnPrimaryCompact}
                   onPress={handleCreate}
                 >
-                  <Text style={styles.btnText}>Create Team</Text>
+                  <Text style={styles.btnTextCompact}>Create Team</Text>
                 </TouchableOpacity>
               </View>
 
@@ -919,7 +971,7 @@ export default function MyTeamScreen() {
                   style={styles.btnSecondaryCompact}
                   onPress={handleJoin}
                 >
-                  <Text style={styles.btnText}>Join Team</Text>
+                  <Text style={styles.btnTextCompact}>Join Team</Text>
                 </TouchableOpacity>
               </View>
             </View>
@@ -965,7 +1017,7 @@ export default function MyTeamScreen() {
                       >
                         <MaterialCommunityIcons
                           name={t.is_admin ? "crown" : "account"}
-                          size={16}
+                          size={ms(16)}
                           color={
                             t.is_admin
                               ? isDark
@@ -1057,9 +1109,10 @@ export default function MyTeamScreen() {
                         </View>
                       </View>
                     </View>
+
                     <Ionicons
                       name="chevron-forward"
-                      size={20}
+                      size={ms(20)}
                       color={isDark ? "#475569" : "#94A3B8"}
                     />
                   </TouchableOpacity>
@@ -1070,30 +1123,59 @@ export default function MyTeamScreen() {
         </View>
       ) : (
         <>
-          <View style={styles.header}>
-            <View style={styles.headerTitleWrap}>
-              <Text
-                style={[styles.title, isDark && { color: "#F8FAFC" }]}
-                numberOfLines={1}
-              >
-                {activeTeam.name}
-              </Text>
-              {activeTeam.is_admin && (
+          <View style={styles.teamHeader}>
+            {/* Name (left) + Code (right) on the same row */}
+            <View style={styles.teamTitleRow}>
+              <View style={styles.teamNameWrap}>
+                <Text
+                  style={[styles.title, isDark && { color: "#F8FAFC" }]}
+                  numberOfLines={1}
+                >
+                  {activeTeam.name}
+                </Text>
+                {activeTeam.is_admin && (
+                  <TouchableOpacity
+                    style={styles.editNameBtn}
+                    onPress={openRenameModal}
+                  >
+                    <MaterialCommunityIcons
+                      name="pencil-outline"
+                      size={ms(20)}
+                      color={isDark ? "#38BDF8" : "#0284C7"}
+                    />
+                  </TouchableOpacity>
+                )}
+              </View>
+
+              {!!activeTeam.join_code && (
                 <TouchableOpacity
-                  style={styles.editNameBtn}
-                  onPress={openRenameModal}
+                  style={[styles.codePill, isDark && styles.codePillDark]}
+                  onPress={() => Share.share({ message: activeTeam.join_code })}
+                  activeOpacity={0.7}
                 >
                   <MaterialCommunityIcons
-                    name="pencil-outline"
-                    size={20}
-                    color={isDark ? "#38BDF8" : "#0284C7"}
+                    name="key-variant"
+                    size={ms(13)}
+                    color={isDark ? "#FCD34D" : "#B45309"}
+                  />
+                  <Text
+                    style={[styles.codeText, isDark && { color: "#FDE68A" }]}
+                  >
+                    {activeTeam.join_code}
+                  </Text>
+                  <Ionicons
+                    name="share-outline"
+                    size={ms(13)}
+                    color={isDark ? "#FCD34D" : "#B45309"}
                   />
                 </TouchableOpacity>
               )}
             </View>
-            <View style={{ flexDirection: "row", gap: 8 }}>
+
+            {/* Action buttons: equal width, full row */}
+            <View style={styles.teamActions}>
               <TouchableOpacity
-                style={styles.chatBtn}
+                style={[styles.actionBtn, { backgroundColor: "#0284C7" }]}
                 onPress={() => {
                   if (
                     !activeTeam?.id ||
@@ -1117,19 +1199,22 @@ export default function MyTeamScreen() {
               >
                 <MaterialCommunityIcons
                   name="chat-outline"
-                  size={20}
+                  size={ms(18)}
                   color="#fff"
                 />
-                <Text style={{ color: "#fff", marginLeft: 5 }}>Chat</Text>
+                <Text style={styles.actionBtnText}>Chat</Text>
               </TouchableOpacity>
 
-              <TouchableOpacity style={styles.shareBtn} onPress={handleShare}>
+              <TouchableOpacity
+                style={[styles.actionBtn, { backgroundColor: "#4F46E5" }]}
+                onPress={handleShare}
+              >
                 <MaterialCommunityIcons
                   name="share-variant"
-                  size={20}
+                  size={ms(18)}
                   color="#fff"
                 />
-                <Text style={{ color: "#fff", marginLeft: 5 }}>Invite</Text>
+                <Text style={styles.actionBtnText}>Invite</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -1145,6 +1230,12 @@ export default function MyTeamScreen() {
               const rank = rankMap.get(item.user_id) ?? 0;
               const badge = rank > 0 ? rankBadge(rank, isDark) : null;
               const isAdmin = isTeamAdmin(item);
+
+              const showCrown = activeTeam.is_admin && !isMe && !isAdmin;
+              const showChat = !isMe;
+              const showTrash = activeTeam.is_admin && !isMe && !isAdmin;
+              const showExit = isMe && !activeTeam.is_admin;
+              const hasActions = showCrown || showChat || showTrash || showExit;
 
               const openMemberHistory = () => {
                 if (!activeTeam.is_admin && !isMe) {
@@ -1163,6 +1254,65 @@ export default function MyTeamScreen() {
                 });
               };
 
+const crownBtn = showCrown ? (
+  <TouchableOpacity
+    key="crown"
+    style={[styles.actionItem, styles.makeAdminBtn, isDark && { backgroundColor: "#0C4A6E" }]}
+    disabled={isTransferring}
+    onPress={() => handleTransferAdmin(item.user_id, item.name)}
+    activeOpacity={0.7}
+  >
+    <MaterialCommunityIcons name="crown-outline" size={ms(18)} color={isDark ? "#38BDF8" : "#0284C7"} />
+    <Text style={[styles.actionItemText, { color: isDark ? "#38BDF8" : "#0284C7" }]} numberOfLines={1}>
+      Make Admin
+    </Text>
+  </TouchableOpacity>
+) : null;
+
+const chatBtn = showChat ? (
+  <TouchableOpacity
+    key="chat"
+    style={[styles.actionItem, styles.dmBtn, isDark && { backgroundColor: "#064E3B" }]}
+    onPress={() => startDM(item.user_id, item.name)}
+    activeOpacity={0.7}
+  >
+    <Ionicons name="chatbubble-ellipses-outline" size={ms(18)} color="#10B981" />
+    <Text style={[styles.actionItemText, { color: "#10B981" }]} numberOfLines={1}>
+      Message
+    </Text>
+  </TouchableOpacity>
+) : null;
+
+const trashBtn = showTrash ? (
+  <TouchableOpacity
+    key="trash"
+    style={[styles.actionItem, styles.trashBtn, isDark && { backgroundColor: "#450A0A" }]}
+    onPress={() => openDeleteModal(item.user_id, item.name)}
+    activeOpacity={0.7}
+  >
+    <Ionicons name="trash-outline" size={ms(18)} color="#DC2626" />
+    <Text style={[styles.actionItemText, { color: "#DC2626" }]} numberOfLines={1}>
+      Remove
+    </Text>
+  </TouchableOpacity>
+) : null;
+
+const exitBtn = showExit ? (
+  <TouchableOpacity
+    key="exit"
+    style={[styles.actionItem, styles.exitBtn, isDark && { backgroundColor: "#431407" }]}
+    onPress={() => {
+      setLeaveConfirmText("");
+      setLeaveModalVisible(true);
+    }}
+    activeOpacity={0.7}
+  >
+    <Ionicons name="exit-outline" size={ms(18)} color="#EA580C" />
+    <Text style={[styles.actionItemText, { color: "#EA580C" }]} numberOfLines={1}>
+      Leave Team
+    </Text>
+  </TouchableOpacity>
+) : null;
               return (
                 <View
                   key={item.user_id}
@@ -1176,206 +1326,165 @@ export default function MyTeamScreen() {
                     isMe && isDark && { borderColor: "#6366F1" },
                   ]}
                 >
-                  <TouchableOpacity
-                    style={styles.rowBody}
-                    activeOpacity={0.7}
-                    onPress={openMemberHistory}
-                  >
-                    <View
-                      style={[
-                        styles.avatar,
-                        { backgroundColor: colorForUser(item.user_id) },
-                      ]}
+                  {/* Top: info (+ side actions on wide screens) + chevron */}
+                  <View style={styles.rowTop}>
+                    <TouchableOpacity
+                      style={styles.rowBody}
+                      activeOpacity={0.7}
+                      onPress={openMemberHistory}
                     >
-                      <Text style={styles.avatarText}>
-                        {item.name?.charAt(0)?.toUpperCase() || "?"}
-                      </Text>
-                    </View>
-
-                    <View style={styles.rowText}>
-                      <View style={styles.nameRow}>
-                        <Text
-                          style={[
-                            styles.memberName,
-                            isDark && { color: "#F8FAFC" },
-                          ]}
-                          numberOfLines={1}
-                        >
-                          {item.name}
-                        </Text>
-
-                        {isAdmin && (
-                          <View
-                            style={[
-                              styles.adminLabel,
-                              isDark && { backgroundColor: "#422006" },
-                            ]}
-                          >
-                            <MaterialCommunityIcons
-                              name="crown"
-                              size={13}
-                              color={isDark ? "#FCD34D" : "#D97706"}
-                            />
-                            <Text
-                              style={[
-                                styles.adminLabelText,
-                                isDark && { color: "#FCD34D" },
-                              ]}
-                            >
-                              Admin
-                            </Text>
-                          </View>
-                        )}
-
-                        {isMe && (
-                          <View
-                            style={[
-                              styles.youLabel,
-                              isDark && { backgroundColor: "#064E3B" },
-                            ]}
-                          >
-                            <Text
-                              style={[
-                                styles.youLabelText,
-                                isDark && { color: "#6EE7B7" },
-                              ]}
-                            >
-                              You
-                            </Text>
-                          </View>
-                        )}
-                      </View>
-
-                      <View style={styles.stepsWrap}>
-                        {badge && (
-                          <View
-                            style={[
-                              styles.userRankBadge,
-                              {
-                                backgroundColor: badge.bg,
-                                borderColor: badge.border,
-                              },
-                            ]}
-                          >
-                            <Text
-                              style={[
-                                styles.userRankText,
-                                { color: badge.color },
-                              ]}
-                            >
-                              {badge.text}
-                            </Text>
-                          </View>
-                        )}
-                        <Text
-                          style={[
-                            styles.stepsNumber,
-                            isDark && { color: "#F8FAFC" },
-                          ]}
-                        >
-                          {(item.steps_today ?? 0).toLocaleString()}
-                        </Text>
-                        <Text
-                          style={[
-                            styles.stepsLabel,
-                            isDark && { color: "#94A3B8" },
-                          ]}
-                        >
-                          steps
-                        </Text>
-                      </View>
-
                       <View
-                        style={{
-                          flexDirection: "row",
-                          alignItems: "center",
-                          gap: 8,
-                          marginTop: 4,
-                          flexWrap: "wrap",
-                        }}
+                        style={[
+                          styles.avatar,
+                          { backgroundColor: colorForUser(item.user_id) },
+                        ]}
                       >
-                        <Text
-                          style={[
-                            styles.memberStatus,
-                            isDark && { color: "#94A3B8" },
-                          ]}
-                        >
-                          {item.is_signed_in ? "🟢 Signed In" : "⚪ Signed Out"}
-                        </Text>
-                        <Text
-                          style={[
-                            styles.memberStatus,
-                            isDark && { color: "#94A3B8" },
-                          ]}
-                        >
-                          {isOnlineMember(item) ? "🟢 Online" : "⚪ Offline"}
+                        <Text style={styles.avatarText}>
+                          {item.name?.charAt(0)?.toUpperCase() || "?"}
                         </Text>
                       </View>
+
+                      <View style={styles.rowText}>
+                        <View style={styles.nameRow}>
+                          <Text
+                            style={[
+                              styles.memberName,
+                              isDark && { color: "#F8FAFC" },
+                            ]}
+                            numberOfLines={1}
+                          >
+                            {item.name}
+                          </Text>
+
+                          {isAdmin && (
+                            <View
+                              style={[
+                                styles.adminLabel,
+                                isDark && { backgroundColor: "#422006" },
+                              ]}
+                            >
+                              <MaterialCommunityIcons
+                                name="crown"
+                                size={ms(13)}
+                                color={isDark ? "#FCD34D" : "#D97706"}
+                              />
+                              <Text
+                                style={[
+                                  styles.adminLabelText,
+                                  isDark && { color: "#FCD34D" },
+                                ]}
+                              >
+                                Admin
+                              </Text>
+                            </View>
+                          )}
+
+                          {isMe && (
+                            <View
+                              style={[
+                                styles.youLabel,
+                                isDark && { backgroundColor: "#064E3B" },
+                              ]}
+                            >
+                              <Text
+                                style={[
+                                  styles.youLabelText,
+                                  isDark && { color: "#6EE7B7" },
+                                ]}
+                              >
+                                You
+                              </Text>
+                            </View>
+                          )}
+                        </View>
+
+                        <View style={styles.stepsWrap}>
+                          {badge && (
+                            <View
+                              style={[
+                                styles.userRankBadge,
+                                {
+                                  backgroundColor: badge.bg,
+                                  borderColor: badge.border,
+                                },
+                              ]}
+                            >
+                              <Text
+                                style={[
+                                  styles.userRankText,
+                                  { color: badge.color },
+                                ]}
+                              >
+                                {badge.text}
+                              </Text>
+                            </View>
+                          )}
+                          <View style={styles.stepsInline}>
+                            <Text
+                              style={[
+                                styles.stepsNumber,
+                                isDark && { color: "#F8FAFC" },
+                              ]}
+                            >
+                              {(item.steps_today ?? 0).toLocaleString()}
+                            </Text>
+                            <Text
+                              style={[
+                                styles.stepsLabel,
+                                isDark && { color: "#94A3B8" },
+                              ]}
+                            >
+                              {" "}
+                              steps
+                            </Text>
+                          </View>
+                        </View>
+
+                        <View style={styles.statusRow}>
+                          <Text
+                            style={[
+                              styles.memberStatus,
+                              isDark && { color: "#94A3B8" },
+                            ]}
+                          >
+                            {item.is_signed_in
+                              ? "🟢 Signed In"
+                              : "⚪ Signed Out"}
+                          </Text>
+                          <Text
+                            style={[
+                              styles.memberStatus,
+                              isDark && { color: "#94A3B8" },
+                            ]}
+                          >
+                            {isOnlineMember(item) ? "🟢 Online" : "⚪ Offline"}
+                          </Text>
+                        </View>
+                      </View>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      onPress={openMemberHistory}
+                      activeOpacity={0.6}
+                      hitSlop={8}
+                    >
+                      <Ionicons
+                        name="chevron-forward"
+                        size={ms(22)}
+                        color={isDark ? "#475569" : "#94A3B8"}
+                      />
+                    </TouchableOpacity>
+                  </View>
+
+                  {/* Narrow screens: all actions on their own row below */}
+                  {hasActions && (
+                    <View style={[styles.actionsRow, isDark && { borderTopColor: "#334155" }]}>
+                      {crownBtn}
+                      {chatBtn}
+                      {trashBtn}
+                      {exitBtn}
                     </View>
-                  </TouchableOpacity>
-
-                  {activeTeam.is_admin && !isMe && !isAdmin && (
-                    <TouchableOpacity
-                      style={[
-                        styles.makeAdminBtn,
-                        isDark && { backgroundColor: "#0C4A6E" },
-                      ]}
-                      disabled={isTransferring}
-                      onPress={() =>
-                        handleTransferAdmin(item.user_id, item.name)
-                      }
-                      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                    >
-                      <MaterialCommunityIcons
-                        name="crown-outline"
-                        size={18}
-                        color={isDark ? "#38BDF8" : "#0284C7"}
-                      />
-                    </TouchableOpacity>
                   )}
-
-                  {activeTeam.is_admin && !isMe && !isAdmin && (
-                    <TouchableOpacity
-                      style={[
-                        styles.trashBtn,
-                        isDark && { backgroundColor: "#450A0A" },
-                      ]}
-                      onPress={() => openDeleteModal(item.user_id, item.name)}
-                    >
-                      <Ionicons
-                        name="trash-outline"
-                        size={18}
-                        color="#DC2626"
-                      />
-                    </TouchableOpacity>
-                  )}
-                  {!isMe && (
-                    <TouchableOpacity
-                      style={[
-                        styles.dmBtn,
-                        isDark && { backgroundColor: "#064E3B" },
-                      ]}
-                      onPress={() => startDM(item.user_id, item.name)}
-                      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                    >
-                      <Ionicons
-                        name="chatbubble-ellipses-outline"
-                        size={18}
-                        color="#10B981"
-                      />
-                    </TouchableOpacity>
-                  )}
-                  <TouchableOpacity
-                    onPress={openMemberHistory}
-                    activeOpacity={0.6}
-                    hitSlop={8}
-                  >
-                    <Ionicons
-                      name="chevron-forward"
-                      size={22}
-                      color={isDark ? "#475569" : "#94A3B8"}
-                    />
-                  </TouchableOpacity>
                 </View>
               );
             })}
@@ -1397,7 +1506,7 @@ export default function MyTeamScreen() {
             >
               <MaterialCommunityIcons
                 name="delete-forever-outline"
-                size={20}
+                size={ms(20)}
                 color="#DC2626"
                 style={{ marginRight: 8 }}
               />
@@ -1504,6 +1613,98 @@ export default function MyTeamScreen() {
                   <ActivityIndicator size="small" color="#fff" />
                 ) : (
                   <Text style={styles.modalBtnDeleteText}>Delete Team</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      <Modal visible={leaveModalVisible} animationType="fade" transparent>
+        <View style={styles.modalOverlay}>
+          <View
+            style={[
+              styles.modalContent,
+              isDark && { backgroundColor: "#1E293B" },
+            ]}
+          >
+            <View style={styles.modalHeader}>
+              <Ionicons name="exit-outline" size={36} color="#EA580C" />
+              <Text style={[styles.modalTitle, isDark && { color: "#F8FAFC" }]}>
+                Leave Team?
+              </Text>
+            </View>
+            <Text style={[styles.modalBody, isDark && { color: "#94A3B8" }]}>
+              You are about to leave{" "}
+              <Text
+                style={{
+                  fontWeight: "700",
+                  color: isDark ? "#fff" : "#0F172A",
+                }}
+              >
+                {activeTeam?.name}
+              </Text>
+              .
+            </Text>
+            <Text style={[styles.modalSubBody, isDark && { color: "#64748B" }]}>
+              You will lose access to the leaderboard and team chat. You can
+              rejoin later with the join code.
+            </Text>
+            <Text
+              style={[styles.modalInstruction, isDark && { color: "#94A3B8" }]}
+            >
+              Type{" "}
+              <Text style={{ fontWeight: "bold", color: "#EA580C" }}>EXIT</Text>{" "}
+              to confirm.
+            </Text>
+            <TextInput
+              style={[
+                styles.deleteInput,
+                isDark && {
+                  backgroundColor: "#0F172A",
+                  borderColor: "#334155",
+                  color: "#fff",
+                },
+              ]}
+              placeholder="EXIT"
+              placeholderTextColor={isDark ? "#475569" : "#94A3B8"}
+              value={leaveConfirmText}
+              onChangeText={setLeaveConfirmText}
+              autoCapitalize="characters"
+              autoCorrect={false}
+            />
+            <View style={styles.modalActions}>
+              <TouchableOpacity
+                style={[
+                  styles.modalBtnCancel,
+                  isDark && { backgroundColor: "#334155" },
+                ]}
+                onPress={() => setLeaveModalVisible(false)}
+                disabled={isLeaving}
+              >
+                <Text
+                  style={[
+                    styles.modalBtnCancelText,
+                    isDark && { color: "#E2E8F0" },
+                  ]}
+                >
+                  Cancel
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[
+                  styles.modalBtnDelete,
+                  leaveConfirmText !== "EXIT" && {
+                    backgroundColor: isDark ? "#431407" : "#FDBA74",
+                  },
+                ]}
+                disabled={leaveConfirmText !== "EXIT" || isLeaving}
+                onPress={executeLeaveTeam}
+              >
+                {isLeaving ? (
+                  <ActivityIndicator size="small" color="#fff" />
+                ) : (
+                  <Text style={styles.modalBtnDeleteText}>Leave</Text>
                 )}
               </TouchableOpacity>
             </View>
@@ -1685,433 +1886,539 @@ export default function MyTeamScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  chatsLink: {
-  flexDirection: "row",
-  alignSelf: "flex-start",
-  alignItems: "center",
-  backgroundColor: "#10B981",
-  paddingHorizontal: 14,
-  paddingVertical: 8,
-  borderRadius: 20,
-  marginTop: 8,
-},
-  dmBtn: {
-    width: 30,
-    height: 30,
-    borderRadius: 8,
-    backgroundColor: "#D1FAE5",
-    alignItems: "center",
-    justifyContent: "center",
-    marginRight: 6,
-  },
-  userRankBadge: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 7,
-    borderWidth: 1,
-  },
-  firstRank: { backgroundColor: "#DBEAFE", borderColor: "#93C5FD" },
-  secondRank: { backgroundColor: "#EDE9FE", borderColor: "#C4B5FD" },
-  thirdRank: { backgroundColor: "#CFFAFE", borderColor: "#67E8F9" },
-  otherRank: { backgroundColor: "#EEF2FF", borderColor: "#C7D2FE" },
-  userRankText: { fontSize: 11, fontWeight: "800", color: "#3730A3" },
-  nameRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    flexWrap: "wrap",
-    gap: 6,
-  },
-  adminLabel: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: "#FEF3C7",
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 6,
-    gap: 3,
-  },
-  adminLabelText: { fontSize: 10, fontWeight: "800", color: "#92400E" },
-  youLabel: {
-    backgroundColor: "#DCFCE7",
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-    borderRadius: 6,
-  },
-  youLabelText: { fontSize: 10, fontWeight: "800", color: "#15803D" },
-  teamPillRow: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 6 },
-  teamStatusPill: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: "#F1F5F9",
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: "#E2E8F0",
-    gap: 5,
-  },
-  teamStatusDot: { width: 6, height: 6, borderRadius: 3 },
-  teamStatusPillText: { fontSize: 11, fontWeight: "700", letterSpacing: 0.2 },
-  teamStatsCard: {
-    backgroundColor: "#fff",
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: "#E2E8F0",
-    paddingVertical: 10,
-    paddingHorizontal: 6,
-    marginBottom: 10,
-    gap: 10,
-  },
-  teamStatsRowInner: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-  container: { flex: 1, paddingHorizontal: 20, backgroundColor: "#F8FAFC" },
-  title: { fontSize: 18, fontWeight: "800", color: "#0F172A", flexShrink: 1 },
-  subtitle: {
-    fontSize: 16,
-    fontWeight: "700",
-    color: "#64748B",
-    marginVertical: 15,
-  },
-  switcherContainer: { marginBottom: 10, marginTop: 5 },
-  switcherScroll: { gap: 10, paddingVertical: 10 },
-  teamPill: {
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    borderRadius: 20,
-    backgroundColor: "#E2E8F0",
-  },
-  teamPillActive: { backgroundColor: "#4F46E5" },
-  teamPillText: { fontSize: 14, fontWeight: "600", color: "#475569" },
-  teamPillTextActive: { color: "#fff" },
-  addTeamPill: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    borderRadius: 20,
-    backgroundColor: "#EEF2FF",
-    borderWidth: 1,
-    borderColor: "#C7D2FE",
-  },
-  addTeamPillActive: { backgroundColor: "#4F46E5", borderColor: "#4F46E5" },
-  addTeamPillText: {
-    fontSize: 14,
-    fontWeight: "600",
-    color: "#4F46E5",
-    marginLeft: 4,
-  },
-  card: {
-    backgroundColor: "#fff",
-    padding: 20,
-    borderRadius: 16,
-    marginBottom: 20,
-    borderWidth: 1,
-    borderColor: "#E2E8F0",
-  },
-  cardTitle: {
-    fontSize: 18,
-    fontWeight: "700",
-    marginBottom: 10,
-    color: "#0F172A",
-  },
-  input: {
-    backgroundColor: "#F8FAFC",
-    borderWidth: 1,
-    borderColor: "#CBD5E1",
-    borderRadius: 10,
-    padding: 12,
-    marginBottom: 12,
-  },
-  btnPrimary: {
-    backgroundColor: "#16A34A",
-    padding: 14,
-    borderRadius: 10,
-    alignItems: "center",
-  },
-  btnSecondary: {
-    backgroundColor: "#0284C7",
-    padding: 14,
-    borderRadius: 10,
-    alignItems: "center",
-  },
-  btnText: { color: "#fff", fontWeight: "bold", fontSize: 16 },
-  limitCard: {
-    backgroundColor: "#FEF2F2",
-    padding: 24,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: "#FECACA",
-    marginBottom: 20,
-  },
-  limitTitle: {
-    fontSize: 18,
-    fontWeight: "800",
-    color: "#991B1B",
-    textAlign: "center",
-    marginBottom: 8,
-  },
-  limitText: {
-    fontSize: 14,
-    color: "#7F1D1D",
-    textAlign: "center",
-    lineHeight: 20,
-  },
-  header: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-  },
-  headerTitleWrap: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    marginRight: 10,
-  },
-  editNameBtn: { marginLeft: 8, padding: 4 },
-  shareBtn: {
-    flexDirection: "row",
-    backgroundColor: "#4F46E5",
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 20,
-    alignItems: "center",
-  },
-  chatBtn: {
-    flexDirection: "row",
-    backgroundColor: "#0284C7",
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 20,
-    alignItems: "center",
-  },
-  row: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: "#fff",
-    borderRadius: 16,
-    paddingVertical: 10,
-    paddingLeft: 10,
-    paddingRight: 8,
-    marginBottom: 10,
-    borderWidth: 1,
-    borderColor: "#E2E8F0",
-  },
-  rowMe: { borderColor: "#4F46E5", borderWidth: 2 },
-  rowBody: { flex: 1, flexDirection: "row", alignItems: "center" },
-  avatar: {
-    width: 46,
-    height: 46,
-    borderRadius: 23,
-    backgroundColor: "#4F46E5",
-    justifyContent: "center",
-    alignItems: "center",
-    marginRight: 12,
-  },
-  avatarText: { color: "#FFFFFF", fontSize: 20, fontWeight: "700" },
-  rowText: { flex: 1, minWidth: 0, gap: 4 },
-  memberName: { fontSize: 16, fontWeight: "700", color: "#0F172A" },
-  memberStatus: { fontSize: 12, color: "#64748B" },
-  stepsWrap: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 5,
-    marginRight: 8,
-    minWidth: 76,
-  },
-  stepsNumber: { fontSize: 18, fontWeight: "800", color: "#0F172A" },
-  stepsLabel: { fontSize: 14, color: "#64748B" },
-  trashBtn: {
-    width: 30,
-    height: 30,
-    borderRadius: 8,
-    backgroundColor: "#FEE2E2",
-    alignItems: "center",
-    justifyContent: "center",
-    marginRight: 6,
-  },
-  makeAdminBtn: {
-    width: 30,
-    height: 30,
-    borderRadius: 8,
-    backgroundColor: "#E0F2FE",
-    alignItems: "center",
-    justifyContent: "center",
-    marginRight: 6,
-  },
-  deleteTeamBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: "#FEE2E2",
-    borderWidth: 1,
-    borderColor: "#FCA5A5",
-    paddingVertical: 14,
-    borderRadius: 12,
-    marginTop: 8,
-    marginBottom: 4,
-  },
-  deleteTeamBtnText: { color: "#DC2626", fontWeight: "800", fontSize: 15 },
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: "rgba(15, 23, 42, 0.6)",
-    justifyContent: "center",
-    alignItems: "center",
-    padding: 20,
-  },
-  modalContent: {
-    width: "100%",
-    maxWidth: 400,
-    backgroundColor: "#FFFFFF",
-    borderRadius: 20,
-    padding: 24,
-    elevation: 10,
-  },
-  modalHeader: { alignItems: "center", marginBottom: 16 },
-  modalTitle: {
-    fontSize: 22,
-    fontWeight: "800",
-    color: "#0F172A",
-    marginTop: 8,
-  },
-  modalBody: {
-    fontSize: 15,
-    color: "#475569",
-    textAlign: "center",
-    lineHeight: 22,
-    marginBottom: 4,
-  },
-  modalSubBody: {
-    fontSize: 13,
-    color: "#64748B",
-    textAlign: "center",
-    marginBottom: 20,
-  },
-  modalInstruction: {
-    fontSize: 14,
-    color: "#475569",
-    textAlign: "center",
-    marginBottom: 12,
-  },
-  modalActions: { flexDirection: "row", gap: 12 },
-  modalBtnCancel: {
-    flex: 1,
-    padding: 14,
-    borderRadius: 12,
-    backgroundColor: "#F1F5F9",
-    alignItems: "center",
-  },
-  modalBtnCancelText: { color: "#64748B", fontWeight: "700", fontSize: 15 },
-  deleteInput: {
-    backgroundColor: "#F8FAFC",
-    borderWidth: 1,
-    borderColor: "#E2E8F0",
-    borderRadius: 10,
-    padding: 15,
-    fontSize: 18,
-    textAlign: "center",
-    fontWeight: "700",
-    letterSpacing: 2,
-    color: "#0F172A",
-    marginBottom: 24,
-  },
-  modalBtnDelete: {
-    flex: 1,
-    padding: 14,
-    borderRadius: 12,
-    backgroundColor: "#DC2626",
-    alignItems: "center",
-  },
-  modalBtnDeleteText: { color: "#FFFFFF", fontWeight: "700", fontSize: 15 },
-  renameInput: {
-    backgroundColor: "#F8FAFC",
-    borderWidth: 1,
-    borderColor: "#E2E8F0",
-    borderRadius: 10,
-    padding: 15,
-    fontSize: 16,
-    color: "#0F172A",
-    marginBottom: 20,
-  },
-  modalBtnSave: {
-    flex: 1,
-    padding: 14,
-    borderRadius: 12,
-    backgroundColor: "#0284C7",
-    alignItems: "center",
-  },
-  modalBtnSaveText: { color: "#FFFFFF", fontWeight: "700", fontSize: 15 },
-  teamStatItem: { flex: 1, alignItems: "center", gap: 2 },
-  teamStatValue: { fontSize: 15, fontWeight: "800", color: "#0F172A" },
-  teamStatLabel: { fontSize: 10, fontWeight: "600", color: "#64748B" },
-  teamStatDivider: { width: 1, height: 28, backgroundColor: "#E2E8F0" },
-  teamListItem: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    backgroundColor: "#fff",
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: "#E2E8F0",
-    paddingVertical: 12,
-    paddingHorizontal: 14,
-    marginBottom: 8,
-  },
-  teamListLeft: {
-    flexDirection: "row",
-    alignItems: "center",
-    flex: 1,
-    gap: 12,
-  },
-  teamListBadge: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  teamListName: { fontSize: 15, fontWeight: "700", color: "#0F172A" },
-  teamListRole: { fontSize: 12, color: "#64748B", marginTop: 2 },
-  twoColumnRow: { flexDirection: "row", gap: 10, marginBottom: 20 },
-  halfCard: {
-    flex: 1,
-    backgroundColor: "#fff",
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: "#E2E8F0",
-    padding: 12,
-  },
-  halfCardTitle: {
-    fontSize: 14,
-    fontWeight: "800",
-    color: "#0F172A",
-    marginBottom: 8,
-  },
-  compactInput: {
-    backgroundColor: "#F8FAFC",
-    borderWidth: 1,
-    borderColor: "#CBD5E1",
-    borderRadius: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    fontSize: 13,
-    color: "#0F172A",
-    marginBottom: 8,
-  },
-  btnPrimaryCompact: {
-    backgroundColor: "#16A34A",
-    paddingVertical: 10,
-    borderRadius: 8,
-    alignItems: "center",
-  },
-  btnSecondaryCompact: {
-    backgroundColor: "#0284C7",
-    paddingVertical: 10,
-    borderRadius: 8,
-    alignItems: "center",
-  },
-});
+function createStyles(r: {
+  s: (n: number) => number;
+  vs: (n: number) => number;
+  ms: (n: number, f?: number) => number;
+}) {
+  const { s, vs, ms } = r;
+  const BTN = Math.max(30, s(30));
+
+  return StyleSheet.create({
+    /* ---------- Team header ---------- */
+    teamHeader: { marginTop: 4, marginBottom: 4 },
+    teamTitleRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: s(10),
+    },
+    topLinksRow: {
+      flexDirection: "row",
+      gap: s(10),
+      marginTop: 8,
+    },
+    topLink: {
+      flex: 1,                      // both buttons share the full width equally
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: s(6),
+      paddingVertical: vs(10),
+      borderRadius: s(20),
+    },
+    topLinkText: { color: "#fff", fontWeight: "700", fontSize: ms(14) },
+    teamNameWrap: {
+      flex: 1,
+      flexDirection: "row",
+      alignItems: "center",
+      minWidth: 0,
+    },
+    teamActions: { flexDirection: "row", gap: s(10), marginTop: vs(12) },
+    actionBtn: {
+      flex: 1,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: s(6),
+      paddingVertical: vs(10),
+      borderRadius: s(12),
+    },
+    actionBtnText: { color: "#fff", fontWeight: "700", fontSize: ms(14) },
+    codePill: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: s(6),
+      paddingHorizontal: s(10),
+      paddingVertical: vs(5),
+      borderRadius: s(10),
+      backgroundColor: "#FEF3C7",
+      borderWidth: 1,
+      borderColor: "#FCD34D",
+    },
+    codePillDark: { backgroundColor: "#422006", borderColor: "#B45309" },
+    codeText: {
+      fontSize: ms(12),
+      fontWeight: "800",
+      letterSpacing: 1,
+      color: "#92400E",
+    },
+    chatsLink: {
+      flexDirection: "row",
+      alignSelf: "flex-start",
+      alignItems: "center",
+      backgroundColor: "#10B981",
+      paddingHorizontal: s(14),
+      paddingVertical: vs(8),
+      borderRadius: s(20),
+      marginTop: 8,
+    },
+    editNameBtn: { marginLeft: s(8), padding: 4 },
+
+    /* ---------- Leaderboard row ---------- */
+    row: {
+      backgroundColor: "#fff",
+      borderRadius: s(16),
+      paddingVertical: vs(10),
+      paddingLeft: s(10),
+      paddingRight: s(8),
+      marginBottom: vs(10),
+      borderWidth: 1,
+      borderColor: "#E2E8F0",
+    },
+    rowMe: { borderColor: "#4F46E5", borderWidth: 2 },
+    rowTop: { flexDirection: "row", alignItems: "center" },
+    rowBody: {
+      flex: 1,
+      flexDirection: "row",
+      alignItems: "center",
+      minWidth: 0,
+    },
+    avatar: {
+      width: s(46),
+      height: s(46),
+      borderRadius: s(23),
+      backgroundColor: "#4F46E5",
+      justifyContent: "center",
+      alignItems: "center",
+      marginRight: s(12),
+    },
+    avatarText: { color: "#FFFFFF", fontSize: ms(20), fontWeight: "700" },
+    rowText: { flex: 1, minWidth: 0, gap: 4 },
+    nameRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      flexWrap: "wrap",
+      gap: s(6),
+    },
+    memberName: {
+      fontSize: ms(16),
+      fontWeight: "700",
+      color: "#0F172A",
+      flexShrink: 1,
+    },
+    memberStatus: { fontSize: ms(12), color: "#64748B" },
+    statusRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: s(8),
+      marginTop: 4,
+      flexWrap: "wrap",
+    },
+    stepsWrap: {
+      flexDirection: "row",
+      alignItems: "center",
+      flexWrap: "wrap",
+      gap: s(6),
+    },
+    stepsInline: { flexDirection: "row", alignItems: "baseline" },
+    stepsNumber: { fontSize: ms(18), fontWeight: "800", color: "#0F172A" },
+    stepsLabel: { fontSize: ms(14), color: "#64748B" },
+
+    userRankBadge: {
+      paddingHorizontal: s(8),
+      paddingVertical: 3,
+      borderRadius: 7,
+      borderWidth: 1,
+    },
+    userRankText: { fontSize: ms(11), fontWeight: "800", color: "#3730A3" },
+    adminLabel: {
+      flexDirection: "row",
+      alignItems: "center",
+      backgroundColor: "#FEF3C7",
+      paddingHorizontal: s(6),
+      paddingVertical: 2,
+      borderRadius: 6,
+      gap: 3,
+    },
+    adminLabelText: { fontSize: ms(10), fontWeight: "800", color: "#92400E" },
+    youLabel: {
+      backgroundColor: "#DCFCE7",
+      paddingHorizontal: s(7),
+      paddingVertical: 2,
+      borderRadius: 6,
+    },
+    youLabelText: { fontSize: ms(10), fontWeight: "800", color: "#15803D" },
+
+    /* ---------- Row actions ---------- */
+    sideActions: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: s(8),
+      marginRight: s(6),
+    },
+    actionColumn: {
+      flexDirection: "column",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: vs(8),
+    },
+    actionsRow: {
+      flexDirection: "row",
+      alignItems: "stretch",
+      gap: s(8),
+      marginTop: vs(10),
+      paddingTop: vs(10),
+      borderTopWidth: 1,
+      borderTopColor: "#E2E8F0",
+    },
+    actionItem: {
+      flex: 1,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: s(6),
+      paddingVertical: vs(9),
+      paddingHorizontal: s(6),
+      borderRadius: 10,
+    },
+    actionItemText: { fontSize: ms(12), fontWeight: "700", flexShrink: 1 },
+    dmBtn: { backgroundColor: "#D1FAE5" },
+    exitBtn: { backgroundColor: "#FFEDD5" },
+    trashBtn: { backgroundColor: "#FEE2E2" },
+    makeAdminBtn: { backgroundColor: "#E0F2FE" },
+
+    /* ---------- Team pills / stats ---------- */
+    teamPillRow: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      gap: 6,
+      marginTop: 6,
+    },
+    teamStatusPill: {
+      flexDirection: "row",
+      alignItems: "center",
+      backgroundColor: "#F1F5F9",
+      paddingHorizontal: 8,
+      paddingVertical: 3,
+      borderRadius: 10,
+      borderWidth: 1,
+      borderColor: "#E2E8F0",
+      gap: 5,
+    },
+    teamStatusDot: { width: 6, height: 6, borderRadius: 3 },
+    teamStatusPillText: {
+      fontSize: ms(11),
+      fontWeight: "700",
+      letterSpacing: 0.2,
+    },
+    teamStatsCard: {
+      backgroundColor: "#fff",
+      borderRadius: s(14),
+      borderWidth: 1,
+      borderColor: "#E2E8F0",
+      paddingVertical: vs(10),
+      paddingHorizontal: 6,
+      marginBottom: 10,
+      gap: 10,
+    },
+    teamStatsRowInner: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+    },
+    teamStatItem: { flex: 1, alignItems: "center", gap: 2 },
+    teamStatValue: { fontSize: ms(15), fontWeight: "800", color: "#0F172A" },
+    teamStatLabel: { fontSize: ms(10), fontWeight: "600", color: "#64748B" },
+    teamStatDivider: { width: 1, height: 28, backgroundColor: "#E2E8F0" },
+
+    /* ---------- Screen / generic ---------- */
+    container: {
+      flex: 1,
+      paddingHorizontal: s(20),
+      backgroundColor: "#F8FAFC",
+    },
+    title: {
+      fontSize: ms(18),
+      fontWeight: "800",
+      color: "#0F172A",
+      flexShrink: 1,
+    },
+    subtitle: {
+      fontSize: ms(16),
+      fontWeight: "700",
+      color: "#64748B",
+      marginVertical: 15,
+    },
+    switcherContainer: { marginBottom: 10, marginTop: 5 },
+    switcherScroll: { gap: 10, paddingVertical: 10 },
+    teamPill: {
+      paddingHorizontal: s(16),
+      paddingVertical: vs(8),
+      borderRadius: 20,
+      backgroundColor: "#E2E8F0",
+    },
+    teamPillActive: { backgroundColor: "#4F46E5" },
+    teamPillText: { fontSize: ms(14), fontWeight: "600", color: "#475569" },
+    teamPillTextActive: { color: "#fff" },
+    addTeamPill: {
+      flexDirection: "row",
+      alignItems: "center",
+      paddingHorizontal: s(16),
+      paddingVertical: vs(8),
+      borderRadius: 20,
+      backgroundColor: "#EEF2FF",
+      borderWidth: 1,
+      borderColor: "#C7D2FE",
+    },
+    addTeamPillActive: { backgroundColor: "#4F46E5", borderColor: "#4F46E5" },
+    addTeamPillText: {
+      fontSize: ms(14),
+      fontWeight: "600",
+      color: "#4F46E5",
+      marginLeft: 4,
+    },
+    card: {
+      backgroundColor: "#fff",
+      padding: s(20),
+      borderRadius: 16,
+      marginBottom: 20,
+      borderWidth: 1,
+      borderColor: "#E2E8F0",
+    },
+    cardTitle: {
+      fontSize: ms(18),
+      fontWeight: "700",
+      marginBottom: 10,
+      color: "#0F172A",
+    },
+    input: {
+      backgroundColor: "#F8FAFC",
+      borderWidth: 1,
+      borderColor: "#CBD5E1",
+      borderRadius: 10,
+      padding: 12,
+      marginBottom: 12,
+    },
+    btnPrimary: {
+      backgroundColor: "#16A34A",
+      padding: 14,
+      borderRadius: 10,
+      alignItems: "center",
+    },
+    btnSecondary: {
+      backgroundColor: "#0284C7",
+      padding: 14,
+      borderRadius: 10,
+      alignItems: "center",
+    },
+    btnText: { color: "#fff", fontWeight: "bold", fontSize: ms(16) },
+    btnTextCompact: { color: "#fff", fontWeight: "bold", fontSize: ms(14) },
+    limitCard: {
+      backgroundColor: "#FEF2F2",
+      padding: 24,
+      borderRadius: 16,
+      borderWidth: 1,
+      borderColor: "#FECACA",
+      marginBottom: 20,
+    },
+    limitTitle: {
+      fontSize: ms(18),
+      fontWeight: "800",
+      color: "#991B1B",
+      textAlign: "center",
+      marginBottom: 8,
+    },
+    limitText: {
+      fontSize: ms(14),
+      color: "#7F1D1D",
+      textAlign: "center",
+      lineHeight: ms(20),
+    },
+    deleteTeamBtn: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: "#FEE2E2",
+      borderWidth: 1,
+      borderColor: "#FCA5A5",
+      paddingVertical: 14,
+      borderRadius: 12,
+      marginTop: 8,
+      marginBottom: 4,
+    },
+    deleteTeamBtnText: {
+      color: "#DC2626",
+      fontWeight: "800",
+      fontSize: ms(15),
+    },
+
+    /* ---------- Modals ---------- */
+    modalOverlay: {
+      flex: 1,
+      backgroundColor: "rgba(15, 23, 42, 0.6)",
+      justifyContent: "center",
+      alignItems: "center",
+      padding: 20,
+    },
+    modalContent: {
+      width: "100%",
+      maxWidth: 400,
+      backgroundColor: "#FFFFFF",
+      borderRadius: 20,
+      padding: s(24),
+      elevation: 10,
+    },
+    modalHeader: { alignItems: "center", marginBottom: 16 },
+    modalTitle: {
+      fontSize: ms(22),
+      fontWeight: "800",
+      color: "#0F172A",
+      marginTop: 8,
+    },
+    modalBody: {
+      fontSize: ms(15),
+      color: "#475569",
+      textAlign: "center",
+      lineHeight: ms(22),
+      marginBottom: 4,
+    },
+    modalSubBody: {
+      fontSize: ms(13),
+      color: "#64748B",
+      textAlign: "center",
+      marginBottom: 20,
+    },
+    modalInstruction: {
+      fontSize: ms(14),
+      color: "#475569",
+      textAlign: "center",
+      marginBottom: 12,
+    },
+    modalActions: { flexDirection: "row", gap: 12 },
+    modalBtnCancel: {
+      flex: 1,
+      padding: 14,
+      borderRadius: 12,
+      backgroundColor: "#F1F5F9",
+      alignItems: "center",
+    },
+    modalBtnCancelText: {
+      color: "#64748B",
+      fontWeight: "700",
+      fontSize: ms(15),
+    },
+    deleteInput: {
+      backgroundColor: "#F8FAFC",
+      borderWidth: 1,
+      borderColor: "#E2E8F0",
+      borderRadius: 10,
+      padding: 15,
+      fontSize: ms(18),
+      textAlign: "center",
+      fontWeight: "700",
+      letterSpacing: 2,
+      color: "#0F172A",
+      marginBottom: 24,
+    },
+    modalBtnDelete: {
+      flex: 1,
+      padding: 14,
+      borderRadius: 12,
+      backgroundColor: "#DC2626",
+      alignItems: "center",
+    },
+    modalBtnDeleteText: {
+      color: "#FFFFFF",
+      fontWeight: "700",
+      fontSize: ms(15),
+    },
+    renameInput: {
+      backgroundColor: "#F8FAFC",
+      borderWidth: 1,
+      borderColor: "#E2E8F0",
+      borderRadius: 10,
+      padding: 15,
+      fontSize: ms(16),
+      color: "#0F172A",
+      marginBottom: 20,
+    },
+    modalBtnSave: {
+      flex: 1,
+      padding: 14,
+      borderRadius: 12,
+      backgroundColor: "#0284C7",
+      alignItems: "center",
+    },
+    modalBtnSaveText: { color: "#FFFFFF", fontWeight: "700", fontSize: ms(15) },
+
+    /* ---------- Your Teams list ---------- */
+    teamListItem: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      backgroundColor: "#fff",
+      borderRadius: 12,
+      borderWidth: 1,
+      borderColor: "#E2E8F0",
+      paddingVertical: vs(12),
+      paddingHorizontal: s(14),
+      marginBottom: 8,
+    },
+    teamListLeft: {
+      flexDirection: "row",
+      alignItems: "center",
+      flex: 1,
+      gap: s(12),
+    },
+    teamListBadge: {
+      width: s(32),
+      height: s(32),
+      borderRadius: s(16),
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    teamListName: { fontSize: ms(15), fontWeight: "700", color: "#0F172A" },
+    teamListRole: { fontSize: ms(12), color: "#64748B", marginTop: 2 },
+
+    /* ---------- Create / Join cards ---------- */
+    twoColumnRow: { flexDirection: "row", gap: 10, marginBottom: 20 },
+    halfCard: {
+      flex: 1,
+      backgroundColor: "#fff",
+      borderRadius: 14,
+      borderWidth: 1,
+      borderColor: "#E2E8F0",
+      padding: s(12),
+    },
+    halfCardTitle: {
+      fontSize: ms(14),
+      fontWeight: "800",
+      color: "#0F172A",
+      marginBottom: 8,
+    },
+    compactInput: {
+      backgroundColor: "#F8FAFC",
+      borderWidth: 1,
+      borderColor: "#CBD5E1",
+      borderRadius: 8,
+      paddingHorizontal: 10,
+      paddingVertical: 8,
+      fontSize: ms(13),
+      color: "#0F172A",
+      marginBottom: 8,
+    },
+    btnPrimaryCompact: {
+      backgroundColor: "#16A34A",
+      paddingVertical: 10,
+      borderRadius: 8,
+      alignItems: "center",
+    },
+    btnSecondaryCompact: {
+      backgroundColor: "#0284C7",
+      paddingVertical: 10,
+      borderRadius: 8,
+      alignItems: "center",
+    },
+  });
+}

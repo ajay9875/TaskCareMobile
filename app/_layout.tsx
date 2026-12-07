@@ -3,7 +3,7 @@ import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import Constants from "expo-constants";
 import * as Linking from "expo-linking";
-import { Stack, useRouter } from "expo-router";
+import { Stack, usePathname, useRouter } from "expo-router";
 import * as ExpoSplashScreen from "expo-splash-screen";
 import * as Updates from "expo-updates";
 import { useEffect, useRef, useState } from "react";
@@ -424,6 +424,7 @@ function MainLayout() {
           <Stack.Screen name="teams/index" />
           <Stack.Screen name="teams/member/[idx]" />
           <Stack.Screen name="teams/chat/[id]" />
+          <Stack.Screen name="reels" />
         </Stack>
 
         <View
@@ -435,6 +436,7 @@ function MainLayout() {
           <NavItem icon="home" label="Home" path="/" isDark={isDark} />
           <NavItem icon="people" label="Teams" path="/teams" isDark={isDark} />
           <NavItem icon="walk" label="Steps" path="/steps" isDark={isDark} />
+          <NavItem icon="play-circle" label="Reels" path="/reels" isDark={isDark} />
           <NavItem
             icon="bar-chart"
             label="History"
@@ -1249,13 +1251,36 @@ function MainLayout() {
 // ✅ Added isDark to NavItem
 const NavItem = ({ icon, label, path, onPress, isDark }: any) => {
   const router = useRouter();
+  const pathname = usePathname();
+
+  // "/" matches only exactly; others also match sub-routes (e.g. /teams/chat/5 highlights Teams)
+  const active =
+    path === "/"
+      ? pathname === "/"
+      : pathname === path || pathname.startsWith(path + "/");
+
+  const activeBg = isDark ? "#444444" : "#EEF2FF";
+  const activeColor = isDark ? "#A5B4FC" : "#4F46E5";
+  const inactiveColor = isDark ? "#94A3B8" : "#555";
+  const color = active ? activeColor : inactiveColor;
+
   return (
     <TouchableOpacity
-      style={styles.navItem}
-      onPress={onPress || (() => path && router.push(path as any))}
+      style={[styles.navItem, active && { backgroundColor: activeBg }]}
+      activeOpacity={0.7}
+      onPress={
+        onPress ||
+        (() => {
+          if (path && !active) router.push(path as any);
+        })
+      }
     >
-      <Ionicons name={icon} size={22} color={isDark ? "#94A3B8" : "#555"} />
-      <Text style={[styles.navLabel, isDark && { color: "#94A3B8" }]}>
+      <Ionicons
+        name={(active ? icon : `${icon}-outline`) as any}
+        size={22}
+        color={color}
+      />
+      <Text style={[styles.navLabel, { color }, active && { fontWeight: "700" }]}>
         {label}
       </Text>
     </TouchableOpacity>
@@ -1436,18 +1461,25 @@ const styles = StyleSheet.create({
     borderColor: "#E2E8F0",
   },
   headerAvatarText: { color: "#fff", fontSize: 15, fontWeight: "bold" },
-  footer: {
-    flexDirection: "row",
-    height: 70,
-    backgroundColor: "#fff",
-    borderTopWidth: 1,
-    borderTopColor: "#eee",
-    justifyContent: "space-around",
-    alignItems: "center",
-    paddingBottom: 5,
+ footer: {
+  flexDirection: "row",
+  height: 70,
+  backgroundColor: "#fff",
+  borderTopWidth: 1,
+  borderTopColor: "#eee",
+  alignItems: "center",
+  paddingHorizontal: 4,
+  paddingBottom: 5,
   },
-  navItem: { alignItems: "center", justifyContent: "center", flex: 1 },
-  navLabel: { fontSize: 11, color: "#555", marginTop: 0 },
+  navItem: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    marginHorizontal: 3,
+    paddingVertical: 7,
+    borderRadius: 14,
+  },
+  navLabel: { fontSize: 11, marginTop: 1 },
   modalOverlay: {
     flex: 1,
     backgroundColor: "rgba(15, 23, 42, 0.6)",
