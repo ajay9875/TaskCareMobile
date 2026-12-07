@@ -1,6 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   AppState,
@@ -29,8 +29,25 @@ const NAV_FALLBACK = 50;
 const NAV_TRIM = 14;
 let cachedNavH = 0;
 
-const fmtTime = (secs: number) =>
-  secs < 60 ? `${secs}s` : `${Math.round(secs / 60)} min`;
+/* ---------- formatting ---------- */
+// 45s · 42 min · 1 hr · 1 hr 20 min · 2 hr
+const fmtTime = (secs: number) => {
+  const s = Math.max(0, Math.floor(secs));
+  if (s < 60) return `${s}s`;
+  const totalMin = Math.floor(s / 60);
+  if (totalMin < 60) return `${totalMin} min`;
+  const h = Math.floor(totalMin / 60);
+  const m = totalMin % 60;
+  return m ? `${h} hr ${m} min` : `${h} hr`;
+};
+
+// Full number below 10,000 (3,100). From 10,000 up: 10.1k, 11.1k, 10k
+const fmtSteps = (n: number) => {
+  const v = Math.max(0, Math.floor(n));
+  if (v < 10000) return v.toLocaleString();
+  const k = (v / 1000).toFixed(1).replace(/\.0$/, "");
+  return `${k}k`;
+};
 
 /**
  * Runs inside Instagram's page:
@@ -39,6 +56,8 @@ const fmtTime = (secs: number) =>
  *  2) autoplays the first reel MUTED, then leaves Instagram's player alone
  *  3) remembers if the user unmuted and keeps sound on for the next reels,
  *     with a short volume fade-in so unmuting isn't abrupt
+ *  4) swipe assist: a drag of 25%+ of the screen (or a quick flick) moves to
+ *     the next/previous reel smoothly; a smaller drag returns to the current one
  * Safe to inject twice (guarded), safe before the DOM exists.
  */
 const PAGE_JS = `
@@ -46,6 +65,7 @@ const PAGE_JS = `
   if (window.__fw) return;
   var doc = document;
   var navSent = false;
+  var SWIPE_THRESHOLD = 0.25; // fraction of screen height
 
   function post(o) {
     try { window.ReactNativeWebView.postMessage(JSON.stringify(o)); } catch (e) {}
@@ -144,6 +164,46 @@ const PAGE_JS = `
     }
   }, true);
 
+  /* ---- swipe assist: 25% drag (or quick flick) -> next/previous reel ---- */
+  var touch = null;
+
+  function findScroller(el) {
+    while (el && el !== doc.documentElement) {
+      var cs = getComputedStyle(el);
+      if ((cs.overflowY === 'auto' || cs.overflowY === 'scroll') &&
+          el.scrollHeight > el.clientHeight + 10) return el;
+      el = el.parentElement;
+    }
+    return doc.scrollingElement || doc.documentElement;
+  }
+  function pageH(s) {
+    return (s === doc.scrollingElement || s === doc.documentElement) ? innerHeight : s.clientHeight;
+  }
+
+  doc.addEventListener('touchstart', function (e) {
+    touch = null;
+    if (!e.touches || e.touches.length !== 1) return;
+    var s = findScroller(e.target);
+    var h = pageH(s);
+    if (h < innerHeight * 0.6) return;   // ignore small scrollers (comments, captions)
+    touch = { s: s, h: h, top: s.scrollTop, t: Date.now() };
+  }, { passive: true, capture: true });
+
+  doc.addEventListener('touchend', function () {
+    if (!touch) return;
+    var g = touch; touch = null;
+    var moved = g.s.scrollTop - g.top;            // how far the page followed the finger
+    var ady = Math.abs(moved);
+    if (ady < 8) return;                          // a tap
+    var dir = moved > 0 ? 1 : -1;
+    var fast = (Date.now() - g.t) < 250 && ady > g.h * 0.08;   // quick flick
+    var advance = ady >= g.h * SWIPE_THRESHOLD || fast;
+    var target = Math.max(0, g.top + (advance ? dir * g.h : 0));
+    try { g.s.scrollTo({ top: target, behavior: 'smooth' }); } catch (e) {}
+  }, { passive: true, capture: true });
+
+  doc.addEventListener('touchcancel', function () { touch = null; }, { passive: true, capture: true });
+
   /* ---- autoplay first reel (muted), then leave Instagram's player alone ---- */
   var forced = false, done = false, timer = null;
 
@@ -185,6 +245,111 @@ const PAGE_JS = `
 true;
 `;
 
+/* ---------- live summary chips (re-renders on its own, never the WebView) ---------- */
+const LiveSummary = memo(function LiveSummary({
+  startRef,
+  reloadRef,
+  isDark,
+  styles,
+  iconSize,
+}: {
+  startRef: React.MutableRefObject<number | null>;
+  reloadRef: React.MutableRefObject<(() => void) | null>;
+  isDark: boolean;
+  styles: ReturnType<typeof createStyles>;
+  iconSize: number;
+}) {
+  const [base, setBase] = useState<{ secs: number; steps: number } | null>(
+    null,
+  );
+  const [, setTick] = useState(0);
+  const shownRef = useRef(0); // never show a lower time than before (no dips on save)
+
+  const load = useCallback(async () => {
+    try {
+      const res = await fetch(`${API_BASE}/reels/today`, {
+        credentials: "include",
+      });
+      const d = await res.json();
+      if (d.status === "success")
+        setBase({ secs: d.reel_seconds, steps: d.steps });
+    } catch {}
+  }, []);
+
+  // Let the screen trigger a refresh right after it saves time
+  useEffect(() => {
+    reloadRef.current = load;
+    return () => {
+      reloadRef.current = null;
+    };
+  }, [load, reloadRef]);
+
+  // Pull saved reel seconds + latest steps every 20s
+  useEffect(() => {
+    load();
+    const id = setInterval(load, 20000);
+    return () => clearInterval(id);
+  }, [load]);
+
+  // Re-render only this component every second
+  useEffect(() => {
+    const id = setInterval(() => setTick((t) => t + 1), 1000);
+    return () => clearInterval(id);
+  }, []);
+
+  if (!base) return <View style={styles.summaryWrap} />;
+
+  const unsaved = startRef.current
+    ? Math.round((Date.now() - startRef.current) / 1000)
+    : 0;
+  const live = Math.max(base.secs + unsaved, shownRef.current);
+  shownRef.current = live;
+
+  const chipBg = isDark ? "rgba(148,163,184,0.14)" : "rgba(15,23,42,0.06)";
+  const chipBorder = isDark ? "rgba(148,163,184,0.22)" : "rgba(15,23,42,0.08)";
+  const textColor = isDark ? "#F8FAFC" : "#0F172A";
+  const reelColor = isDark ? "#F472B6" : "#DB2777";
+  const stepColor = isDark ? "#4ADE80" : "#16A34A";
+
+  return (
+    <View style={styles.summaryWrap}>
+      <View
+        style={[
+          styles.chip,
+          { backgroundColor: chipBg, borderColor: chipBorder },
+        ]}
+      >
+        <Ionicons name="play-circle" size={iconSize} color={reelColor} />
+        <Text
+          style={[styles.chipText, { color: textColor }]}
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.75}
+        >
+          {fmtTime(live)}
+        </Text>
+      </View>
+
+      <View
+        style={[
+          styles.chip,
+          { backgroundColor: chipBg, borderColor: chipBorder },
+        ]}
+      >
+        <Ionicons name="footsteps" size={iconSize} color={stepColor} />
+        <Text
+          style={[styles.chipText, { color: textColor }]}
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.75}
+        >
+          {fmtSteps(base.steps)}
+        </Text>
+      </View>
+    </View>
+  );
+});
+
 export default function ReelsScreen() {
   const { theme } = useTheme();
   const isDark = theme === "dark";
@@ -202,32 +367,16 @@ export default function ReelsScreen() {
   const canGoBackRef = useRef(false);
   const focusedRef = useRef(true);
   const startRef = useRef<number | null>(null); // when the current watch segment began
+  const reloadRef = useRef<(() => void) | null>(null); // set by LiveSummary
 
   const [loading, setLoading] = useState(true); // first load only
   const [boxH, setBoxH] = useState(0); // visible height available for the reel
   const [navExtra, setNavExtra] = useState(cachedNavH || NAV_FALLBACK);
-  const [summary, setSummary] = useState<{
-    reel_seconds: number;
-    steps: number;
-  } | null>(null);
 
   const bg = isDark ? "#0F172A" : "#FFFFFF";
   const iconColor = isDark ? "#F8FAFC" : "#0F172A";
 
-  /* ---------- reel time vs steps ---------- */
-  const loadSummary = useCallback(async () => {
-    try {
-      const res = await fetch(`${API_BASE}/reels/today`, {
-        credentials: "include",
-      });
-      const d = await res.json();
-      if (d.status === "success") {
-        setSummary({ reel_seconds: d.reel_seconds, steps: d.steps });
-      }
-    } catch {}
-  }, []);
-
-  // Send the time watched so far to the server, then stop the timer
+  // Send the time watched so far to the server, then refresh the summary
   const flush = useCallback(async () => {
     if (startRef.current == null) return;
     const secs = Math.round((Date.now() - startRef.current) / 1000);
@@ -241,8 +390,8 @@ export default function ReelsScreen() {
         body: JSON.stringify({ seconds: secs }),
       });
     } catch {}
-    loadSummary();
-  }, [loadSummary]);
+    reloadRef.current?.();
+  }, []);
 
   // Save every 60s so killing the app loses at most one minute
   useEffect(() => {
@@ -269,7 +418,6 @@ export default function ReelsScreen() {
     return () => sub.remove();
   }, [flush]);
 
-  /* ---------- WebView plumbing ---------- */
   // Android hardware back: go back inside the WebView first
   useEffect(() => {
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
@@ -293,7 +441,7 @@ export default function ReelsScreen() {
     useCallback(() => {
       focusedRef.current = true;
       startRef.current = Date.now();
-      loadSummary();
+      reloadRef.current?.();
       webRef.current?.injectJavaScript(
         "window.__fw&&window.__fw.resume();true;",
       );
@@ -304,7 +452,7 @@ export default function ReelsScreen() {
           "window.__fw&&window.__fw.pause();true;",
         );
       };
-    }, [flush, loadSummary]),
+    }, [flush]),
   );
 
   const onBoxLayout = useCallback((e: LayoutChangeEvent) => {
@@ -347,15 +495,13 @@ export default function ReelsScreen() {
           <Ionicons name="close" size={ms(26)} color={iconColor} />
         </TouchableOpacity>
 
-        {summary && (
-          <Text
-            style={[styles.summary, { color: iconColor }]}
-            numberOfLines={1}
-          >
-            🎬 {fmtTime(summary.reel_seconds)} · 👟{" "}
-            {summary.steps.toLocaleString()} steps
-          </Text>
-        )}
+        <LiveSummary
+          startRef={startRef}
+          reloadRef={reloadRef}
+          isDark={isDark}
+          styles={styles}
+          iconSize={ms(16)}
+        />
 
         <TouchableOpacity
           onPress={() => webRef.current?.reload()}
@@ -374,22 +520,18 @@ export default function ReelsScreen() {
             source={{ uri: url || REELS_URL }}
             style={webStyle}
             userAgent={USER_AGENT}
-            // keep the Instagram login session
             sharedCookiesEnabled
             thirdPartyCookiesEnabled
             domStorageEnabled
             javaScriptEnabled
             cacheEnabled
-            // video
             allowsInlineMediaPlayback
             mediaPlaybackRequiresUserAction={false}
             allowsFullscreenVideo
-            // speed / smoothness
             setSupportMultipleWindows={false}
             overScrollMode="never"
             bounces={false}
             startInLoadingState={false}
-            // hide nav + autoplay muted + sound handling
             injectedJavaScriptBeforeContentLoaded={PAGE_JS}
             injectedJavaScript={PAGE_JS}
             onMessage={onMessage}
@@ -397,7 +539,6 @@ export default function ReelsScreen() {
               canGoBackRef.current = nav.canGoBack;
             }}
             onLoadEnd={() => setLoading(false)}
-            // stay on Instagram; open anything else in the system browser
             onShouldStartLoadWithRequest={(req) => {
               const ok =
                 /^https:\/\/([\w-]+\.)?(instagram\.com|facebook\.com|cdninstagram\.com|fbcdn\.net)/.test(
@@ -453,12 +594,31 @@ function createStyles(r: {
       alignItems: "center",
       justifyContent: "center",
     },
-    summary: {
+    summaryWrap: {
       flex: 1,
-      textAlign: "center",
-      fontSize: ms(12),
-      fontWeight: "700",
-      opacity: 0.85,
+      minWidth: 0,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: s(isSmallScreen ? 6 : 8),
+      paddingHorizontal: s(6),
+    },
+    chip: {
+      flexShrink: 1,
+      minWidth: 0,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: s(5),
+      paddingHorizontal: s(isSmallScreen ? 8 : 10),
+      paddingVertical: vs(isSmallScreen ? 4 : 5),
+      borderRadius: s(16),
+      borderWidth: 1,
+    },
+    chipText: {
+      flexShrink: 1,
+      fontSize: ms(isSmallScreen ? 11.5 : 12.5),
+      fontWeight: "800",
+      letterSpacing: 0.2,
     },
     webBox: { flex: 1, overflow: "hidden" },
     loader: { alignItems: "center", justifyContent: "center" },
