@@ -18,6 +18,9 @@ import { useResponsive } from "../hooks/useResponsive";
 
 const API_BASE = process.env.EXPO_PUBLIC_BASE_API;
 const REELS_URL = "https://www.instagram.com/reels/";
+const YT_URL = "https://m.youtube.com/shorts";
+
+type Src = "yt" | "ig";
 
 const USER_AGENT =
   "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36";
@@ -28,6 +31,10 @@ const NAV_FALLBACK = 50;
 // lower it if a thin empty strip shows at the very bottom.
 const NAV_TRIM = 14;
 let cachedNavH = 0;
+let cachedReserved = 0;
+// Manual fine-tune in pixels: + shows more at the bottom, - shows less. Leave 0 first.
+const IG_FINE = 12;
+const DEBUG_IG = true; // set to false once it fits
 
 /* ---------- formatting ---------- */
 // 45s · 42 min · 1 hr · 1 hr 20 min · 2 hr
@@ -50,6 +57,7 @@ const fmtSteps = (n: number) => {
 };
 
 /**
+ * INSTAGRAM page script (unchanged).
  * Runs inside Instagram's page:
  *  1) hides the bottom nav (visibility, so its height can still be measured)
  *     and reports that height ONCE so the app can clip the reserved gap
@@ -122,6 +130,29 @@ const PAGE_JS = `
     new MutationObserver(schedHide).observe(doc.documentElement, { childList: true, subtree: true });
     schedHide();
   })();
+
+    /* ---- measure the space Instagram reserves for its (hidden) nav ---- */
+  var lastRes = -1;
+  function measureReserved() {
+    try {
+      var v = bestVideo();
+      if (!v) return;
+      var r = v.getBoundingClientRect();
+      var gap = Math.round(innerHeight - r.bottom);
+      var snapped = Math.abs(r.top) <= 4;   // reel is aligned to the top
+      post({ t: 'dbg', ih: Math.round(innerHeight), top: Math.round(r.top), bottom: Math.round(r.bottom), vh: Math.round(r.height), snapped: snapped });
+      if (snapped && gap >= 20 && gap <= 140 && Math.abs(gap - lastRes) > 1) {
+        lastRes = gap;
+        post({ t: 'res', h: gap });
+      }
+    } catch (e) {}
+  }
+  var mTries = 0;
+  var mTimer = setInterval(function () {
+    measureReserved();
+    if (++mTries > 12) clearInterval(mTimer);
+  }, 1500);
+  window.addEventListener('resize', function () { setTimeout(measureReserved, 400); });
 
   /* ---- sound: remember the user's choice across reels, fade in ---- */
   var wantMuted = true;
@@ -245,6 +276,79 @@ const PAGE_JS = `
 true;
 `;
 
+/**
+ * YOUTUBE SHORTS page script (new).
+ *  - hides YouTube's top bar, bottom nav and app-install banners
+ *  - autoplays the first short MUTED, then leaves YouTube's player alone
+ *  - exposes resume / pause for tab focus and source switching
+ */
+const YT_JS = `
+(function () {
+  if (window.__fwy) return;
+  var doc = document;
+
+  function addCss() {
+    if (doc.getElementById('__fwycss')) return true;
+    var host = doc.head || doc.documentElement;
+    if (!host) return false;
+    var s = doc.createElement('style');
+    s.id = '__fwycss';
+    s.textContent =
+      'ytm-pivot-bar-renderer,ytm-mobile-topbar-renderer,ytm-app-promo-renderer,' +
+      'ytm-upsell-dialog-renderer,ytm-promoted-sparkles-web-renderer,' +
+      '.mobile-topbar-header,.pivot-bar-renderer{display:none!important}' +
+      'html,body{overscroll-behavior:none!important;-webkit-tap-highlight-color:transparent!important}' +
+      '::-webkit-scrollbar{display:none!important}';
+    host.appendChild(s);
+    return true;
+  }
+  if (!addCss()) { var c = setInterval(function () { if (addCss()) clearInterval(c); }, 50); }
+
+  var forced = false, done = false, timer = null;
+
+  function bestVideo() {
+    var vids = doc.querySelectorAll('video'), best = null, bestA = 0;
+    for (var i = 0; i < vids.length; i++) {
+      var r = vids[i].getBoundingClientRect();
+      var h = Math.max(0, Math.min(r.bottom, innerHeight) - Math.max(r.top, 0));
+      var w = Math.max(0, Math.min(r.right, innerWidth) - Math.max(r.left, 0));
+      if (h * w > bestA) { bestA = h * w; best = vids[i]; }
+    }
+    return best;
+  }
+  function auto() {
+    clearInterval(timer);
+    var n = 0;
+    timer = setInterval(function () {
+      if (++n > 50) { clearInterval(timer); return; }
+      if (forced) return;
+      var v = bestVideo();
+      if (!v) return;
+      if (!v.paused) { done = true; clearInterval(timer); return; }
+      if (!done) v.muted = true;            // first short always starts muted
+      var p; try { p = v.play(); } catch (e) {}
+      if (p && p.catch) p.catch(function () {});
+    }, 300);
+  }
+
+  window.__fwy = {
+    resume: function () { forced = false; auto(); },
+    pause: function () {
+      forced = true;
+      var vs = doc.querySelectorAll('video');
+      for (var i = 0; i < vs.length; i++) vs[i].pause();
+    }
+  };
+  auto();
+})();
+true;
+`;
+
+const YT_ALLOWED =
+  /^https:\/\/([\w-]+\.)?(youtube\.com|ytimg\.com|googlevideo\.com|gstatic\.com|googleapis\.com|ggpht\.com|google\.com)/;
+const IG_ALLOWED =
+  /^https:\/\/([\w-]+\.)?(instagram\.com|facebook\.com|cdninstagram\.com|fbcdn\.net)/;
+
 /* ---------- live summary chips (re-renders on its own, never the WebView) ---------- */
 const LiveSummary = memo(function LiveSummary({
   startRef,
@@ -363,18 +467,44 @@ export default function ReelsScreen() {
     [s, vs, ms, isSmallScreen],
   );
 
-  const webRef = useRef<WebView>(null);
-  const canGoBackRef = useRef(false);
+  const igRef = useRef<WebView>(null);
+  const ytRef = useRef<WebView>(null);
+  const igBackRef = useRef(false);
   const focusedRef = useRef(true);
   const startRef = useRef<number | null>(null); // when the current watch segment began
   const reloadRef = useRef<(() => void) | null>(null); // set by LiveSummary
 
-  const [loading, setLoading] = useState(true); // first load only
+  // A link opened with ?url= (an Instagram reel) goes straight to Instagram
+  const initialSrc: Src = url ? "ig" : "yt";
+  const [source, setSource] = useState<Src>(initialSrc);
+  const sourceRef = useRef<Src>(initialSrc);
+  const [visited, setVisited] = useState<Record<Src, boolean>>({
+    yt: initialSrc === "yt",
+    ig: initialSrc === "ig",
+  });
+  const loadedRef = useRef<Record<Src, boolean>>({ yt: false, ig: false });
+
+  const [loading, setLoading] = useState(true); // first load of a source
   const [boxH, setBoxH] = useState(0); // visible height available for the reel
   const [navExtra, setNavExtra] = useState(cachedNavH || NAV_FALLBACK);
 
+  const [igReserved, setIgReserved] = useState<number | null>(
+    cachedReserved || null,
+  );
+
+  const [dbg, setDbg] = useState("");
+
   const bg = isDark ? "#0F172A" : "#FFFFFF";
   const iconColor = isDark ? "#F8FAFC" : "#0F172A";
+
+  /* ---------- helpers to talk to a source's page ---------- */
+  const inject = useCallback((src: Src, action: "resume" | "pause") => {
+    const ref = src === "yt" ? ytRef : igRef;
+    const obj = src === "yt" ? "__fwy" : "__fw";
+    ref.current?.injectJavaScript(
+      `window.${obj}&&window.${obj}.${action}();true;`,
+    );
+  }, []);
 
   // Send the time watched so far to the server, then refresh the summary
   const flush = useCallback(async () => {
@@ -418,11 +548,16 @@ export default function ReelsScreen() {
     return () => sub.remove();
   }, [flush]);
 
-  // Android hardware back: go back inside the WebView first
+  // Android hardware back: inside Instagram go back a page first.
+  // (YouTube Shorts swipes push history entries, so back there leaves the screen.)
   useEffect(() => {
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
-      if (focusedRef.current && canGoBackRef.current) {
-        webRef.current?.goBack();
+      if (
+        focusedRef.current &&
+        sourceRef.current === "ig" &&
+        igBackRef.current
+      ) {
+        igRef.current?.goBack();
         return true;
       }
       return false;
@@ -442,47 +577,93 @@ export default function ReelsScreen() {
       focusedRef.current = true;
       startRef.current = Date.now();
       reloadRef.current?.();
-      webRef.current?.injectJavaScript(
-        "window.__fw&&window.__fw.resume();true;",
-      );
+      inject(sourceRef.current, "resume");
       return () => {
         focusedRef.current = false;
         flush();
-        webRef.current?.injectJavaScript(
-          "window.__fw&&window.__fw.pause();true;",
-        );
+        inject("yt", "pause");
+        inject("ig", "pause");
       };
-    }, [flush]),
+    }, [flush, inject]),
   );
+
+  const switchTo = useCallback(
+    (next: Src) => {
+      if (next === sourceRef.current) return;
+      inject(sourceRef.current, "pause");
+      sourceRef.current = next;
+      setSource(next);
+      setVisited((v) => (v[next] ? v : { ...v, [next]: true }));
+      if (!loadedRef.current[next]) {
+        setLoading(true);
+        setTimeout(() => setLoading(false), 4000);
+      }
+      inject(next, "resume");
+    },
+    [inject],
+  );
+
+  const refreshActive = useCallback(() => {
+    const ref = sourceRef.current === "yt" ? ytRef : igRef;
+    ref.current?.reload();
+  }, []);
 
   const onBoxLayout = useCallback((e: LayoutChangeEvent) => {
     const h = Math.round(e.nativeEvent.layout.height);
     setBoxH((prev) => (prev === h ? prev : h));
   }, []);
 
-  // One-time message from the page with the real nav height
-  const onMessage = useCallback((e: WebViewMessageEvent) => {
+  // One-time message from Instagram's page with the real nav height
+  const onIgMessage = useCallback((e: WebViewMessageEvent) => {
     try {
       const m = JSON.parse(e.nativeEvent.data);
-      if (m?.t === "nav" && m.h >= 30 && m.h <= 140) {
+      if (m?.t === "res" && m.h >= 20 && m.h <= 140) {
+        cachedReserved = m.h;
+        setIgReserved((prev) =>
+          prev != null && Math.abs(prev - m.h) <= 1 ? prev : m.h,
+        );
+      } else if (m?.t === "nav" && m.h >= 30 && m.h <= 140) {
         cachedNavH = m.h;
         setNavExtra((prev) => (Math.abs(prev - m.h) <= 1 ? prev : m.h));
+      } else if (m?.t === "dbg") {
+        setDbg(
+          `ih:${m.ih} top:${m.top} bottom:${m.bottom} vh:${m.vh} snap:${m.snapped ? 1 : 0}`,
+        );
       }
     } catch {}
   }, []);
 
-  // Taller than the visible box by the nav height; the extra is clipped below
-  const webStyle = useMemo(
+  // Instagram: taller than the visible box by the nav height; the extra is clipped below
+  const igStyle = useMemo(
     () => ({
       position: "absolute" as const,
       top: 0,
       left: 0,
       right: 0,
-      height: boxH + Math.max(0, navExtra - NAV_TRIM),
+      // measured reserved space when available, otherwise the old estimate
+      height: boxH + (igReserved ?? Math.max(0, navExtra - NAV_TRIM)) + IG_FINE,
       backgroundColor: bg,
     }),
-    [boxH, navExtra, bg],
+    [boxH, navExtra, igReserved, bg],
   );
+
+  // YouTube: simply fills the box
+  const ytStyle = useMemo(
+    () => ({
+      position: "absolute" as const,
+      top: 0,
+      left: 0,
+      right: 0,
+      height: boxH,
+      backgroundColor: "#000",
+    }),
+    [boxH],
+  );
+
+  const toggleBg = isDark ? "rgba(148,163,184,0.14)" : "rgba(15,23,42,0.06)";
+  const toggleBorder = isDark
+    ? "rgba(148,163,184,0.22)"
+    : "rgba(15,23,42,0.08)";
 
   return (
     <View style={[styles.container, { backgroundColor: bg }]}>
@@ -504,53 +685,158 @@ export default function ReelsScreen() {
         />
 
         <TouchableOpacity
-          onPress={() => webRef.current?.reload()}
+          onPress={refreshActive}
           hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
           style={styles.iconBtn}
         >
           <Ionicons name="refresh" size={ms(22)} color={iconColor} />
         </TouchableOpacity>
+
+        {/* Source switch: YouTube Shorts (default) / Instagram Reels */}
+        <View
+          style={[
+            styles.toggle,
+            { backgroundColor: toggleBg, borderColor: toggleBorder },
+          ]}
+        >
+          <TouchableOpacity
+            onPress={() => switchTo("yt")}
+            activeOpacity={0.8}
+            hitSlop={{ top: 8, bottom: 8, left: 4, right: 2 }}
+            style={[
+              styles.toggleBtn,
+              source === "yt" && { backgroundColor: "#FF0000" },
+            ]}
+          >
+            <Ionicons
+              name="logo-youtube"
+              size={ms(17)}
+              color={source === "yt" ? "#fff" : iconColor}
+            />
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={() => switchTo("ig")}
+            activeOpacity={0.8}
+            hitSlop={{ top: 8, bottom: 8, left: 2, right: 4 }}
+            style={[
+              styles.toggleBtn,
+              source === "ig" && { backgroundColor: "#DB2777" },
+            ]}
+          >
+            <Ionicons
+              name="logo-instagram"
+              size={ms(17)}
+              color={source === "ig" ? "#fff" : iconColor}
+            />
+          </TouchableOpacity>
+        </View>
       </View>
 
-      {/* Clipping box: whatever the WebView extends below this is cut off */}
+      {/* Clipping box: whatever a WebView extends below this is cut off */}
       <View style={styles.webBox} onLayout={onBoxLayout}>
-        {boxH > 0 && (
-          <WebView
-            ref={webRef}
-            source={{ uri: url || REELS_URL }}
-            style={webStyle}
-            userAgent={USER_AGENT}
-            sharedCookiesEnabled
-            thirdPartyCookiesEnabled
-            domStorageEnabled
-            javaScriptEnabled
-            cacheEnabled
-            allowsInlineMediaPlayback
-            mediaPlaybackRequiresUserAction={false}
-            allowsFullscreenVideo
-            setSupportMultipleWindows={false}
-            overScrollMode="never"
-            bounces={false}
-            startInLoadingState={false}
-            injectedJavaScriptBeforeContentLoaded={PAGE_JS}
-            injectedJavaScript={PAGE_JS}
-            onMessage={onMessage}
-            onNavigationStateChange={(nav) => {
-              canGoBackRef.current = nav.canGoBack;
+        {boxH > 0 && visited.yt && (
+          <View
+            style={[StyleSheet.absoluteFill, source !== "yt" && styles.hidden]}
+            pointerEvents={source === "yt" ? "auto" : "none"}
+          >
+            <WebView
+              ref={ytRef}
+              source={{ uri: YT_URL }}
+              style={ytStyle}
+              userAgent={USER_AGENT}
+              domStorageEnabled
+              javaScriptEnabled
+              cacheEnabled
+              allowsInlineMediaPlayback
+              mediaPlaybackRequiresUserAction={false}
+              allowsFullscreenVideo
+              setSupportMultipleWindows={false}
+              overScrollMode="never"
+              bounces={false}
+              startInLoadingState={false}
+              injectedJavaScriptBeforeContentLoaded={YT_JS}
+              injectedJavaScript={YT_JS}
+              onLoadEnd={() => {
+                loadedRef.current.yt = true;
+                if (sourceRef.current === "yt") setLoading(false);
+                if (sourceRef.current === "yt" && focusedRef.current)
+                  inject("yt", "resume");
+              }}
+              // no login: block Google sign-in pages, keep everything else inside
+              onShouldStartLoadWithRequest={(req) => {
+                if (
+                  /accounts\.google\.com|ServiceLogin|\/signin/i.test(req.url)
+                )
+                  return false;
+                if (!YT_ALLOWED.test(req.url) && req.url.startsWith("http")) {
+                  Linking.openURL(req.url);
+                  return false;
+                }
+                return true;
+              }}
+            />
+          </View>
+        )}
+
+        {boxH > 0 && visited.ig && (
+          <View
+            style={[StyleSheet.absoluteFill, source !== "ig" && styles.hidden]}
+            pointerEvents={source === "ig" ? "auto" : "none"}
+          >
+            <WebView
+              ref={igRef}
+              source={{ uri: url || REELS_URL }}
+              style={igStyle}
+              userAgent={USER_AGENT}
+              sharedCookiesEnabled
+              thirdPartyCookiesEnabled
+              domStorageEnabled
+              javaScriptEnabled
+              cacheEnabled
+              allowsInlineMediaPlayback
+              mediaPlaybackRequiresUserAction={false}
+              allowsFullscreenVideo
+              setSupportMultipleWindows={false}
+              overScrollMode="never"
+              bounces={false}
+              startInLoadingState={false}
+              injectedJavaScriptBeforeContentLoaded={PAGE_JS}
+              injectedJavaScript={PAGE_JS}
+              onMessage={onIgMessage}
+              onNavigationStateChange={(nav) => {
+                igBackRef.current = nav.canGoBack;
+              }}
+              onLoadEnd={() => {
+                loadedRef.current.ig = true;
+                if (sourceRef.current === "ig") setLoading(false);
+              }}
+              onShouldStartLoadWithRequest={(req) => {
+                if (!IG_ALLOWED.test(req.url) && req.url.startsWith("http")) {
+                  Linking.openURL(req.url);
+                  return false;
+                }
+                return true;
+              }}
+            />
+          </View>
+        )}
+
+        {DEBUG_IG && source === "ig" && (
+          <Text
+            pointerEvents="none"
+            style={{
+              position: "absolute",
+              top: 4,
+              left: 4,
+              zIndex: 20,
+              backgroundColor: "rgba(0,0,0,0.75)",
+              color: "#4ADE80",
+              fontSize: 11,
+              padding: 4,
             }}
-            onLoadEnd={() => setLoading(false)}
-            onShouldStartLoadWithRequest={(req) => {
-              const ok =
-                /^https:\/\/([\w-]+\.)?(instagram\.com|facebook\.com|cdninstagram\.com|fbcdn\.net)/.test(
-                  req.url,
-                );
-              if (!ok && req.url.startsWith("http")) {
-                Linking.openURL(req.url);
-                return false;
-              }
-              return true;
-            }}
-          />
+          >
+            {`${dbg} | res:${igReserved ?? "-"} | box:${boxH}`}
+          </Text>
         )}
       </View>
 
@@ -585,12 +871,28 @@ function createStyles(r: {
       flexDirection: "row",
       justifyContent: "space-between",
       alignItems: "center",
-      paddingHorizontal: s(isSmallScreen ? 10 : 14),
+      paddingHorizontal: s(isSmallScreen ? 6 : 12),
       paddingVertical: vs(isSmallScreen ? 2 : 4),
     },
     iconBtn: {
-      width: TOUCH,
-      height: TOUCH,
+      width: isSmallScreen ? Math.max(34, ms(34)) : TOUCH,
+      height: isSmallScreen ? Math.max(34, ms(34)) : TOUCH,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    toggle: {
+      flexDirection: "row",
+      alignItems: "center",
+      padding: 3,
+      gap: 2,
+      borderRadius: s(18),
+      borderWidth: 1,
+      marginLeft: s(4),
+    },
+    toggleBtn: {
+      width: Math.max(30, ms(32)),
+      height: Math.max(28, ms(30)),
+      borderRadius: s(15),
       alignItems: "center",
       justifyContent: "center",
     },
@@ -600,8 +902,8 @@ function createStyles(r: {
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "center",
-      gap: s(isSmallScreen ? 6 : 8),
-      paddingHorizontal: s(6),
+      gap: s(isSmallScreen ? 4 : 8),
+      paddingHorizontal: s(4),
     },
     chip: {
       flexShrink: 1,
@@ -609,7 +911,7 @@ function createStyles(r: {
       flexDirection: "row",
       alignItems: "center",
       gap: s(5),
-      paddingHorizontal: s(isSmallScreen ? 8 : 10),
+      paddingHorizontal: s(isSmallScreen ? 7 : 10),
       paddingVertical: vs(isSmallScreen ? 4 : 5),
       borderRadius: s(16),
       borderWidth: 1,
@@ -621,6 +923,7 @@ function createStyles(r: {
       letterSpacing: 0.2,
     },
     webBox: { flex: 1, overflow: "hidden" },
+    hidden: { opacity: 0 },
     loader: { alignItems: "center", justifyContent: "center" },
   });
 }
