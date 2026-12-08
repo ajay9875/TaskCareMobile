@@ -34,7 +34,7 @@ let cachedNavH = 0;
 let cachedReserved = 0;
 // Manual fine-tune in pixels: + shows more at the bottom, - shows less. Leave 0 first.
 const IG_FINE = 12;
-const DEBUG_IG = true; // set to false once it fits
+const DEBUG_IG = false;
 
 /* ---------- formatting ---------- */
 // 45s · 42 min · 1 hr · 1 hr 20 min · 2 hr
@@ -287,6 +287,11 @@ const YT_JS = `
   if (window.__fwy) return;
   var doc = document;
 
+  function post(o) {
+    try { window.ReactNativeWebView.postMessage(JSON.stringify(o)); } catch (e) {}
+  }
+  var startedSent = false;
+
   function addCss() {
     if (doc.getElementById('__fwycss')) return true;
     var host = doc.head || doc.documentElement;
@@ -303,6 +308,44 @@ const YT_JS = `
     return true;
   }
   if (!addCss()) { var c = setInterval(function () { if (addCss()) clearInterval(c); }, 50); }
+
+  var YT_LOGO =
+    '<span style="display:flex;align-items:center;justify-content:center;gap:8px;pointer-events:none">' +
+    '<svg width="30" height="21" viewBox="0 0 30 21" xmlns="http://www.w3.org/2000/svg">' +
+    '<rect width="30" height="21" rx="6" fill="#FF0000"/><path d="M12 6.2v8.6L19.5 10.5z" fill="#fff"/></svg>' +
+    '<span style="color:#fff;font-weight:700;font-size:16px">YouTube</span></span>';
+
+  function hideAppPrompt() {
+    try {
+      var all = doc.querySelectorAll('button, a, span, div, yt-formatted-string, [role="button"]');
+      for (var i = 0; i < all.length; i++) {
+        var node = all[i];
+        if (node.__fwDone || node.children.length > 0) continue;   // leaf text nodes only
+        var t = (node.textContent || '').trim();
+        if (!/^open\s+(the\s+)?(youtube\s+)?app$/i.test(t)) continue;
+        var btn = node.closest('button, a, [role="button"], ytm-button-renderer, yt-button-shape, c3-button-renderer') || node.parentElement;
+        if (!btn || btn.__fwDone) continue;
+        btn.__fwDone = true;
+        node.__fwDone = true;
+        btn.innerHTML = YT_LOGO;
+        btn.removeAttribute('href');
+        btn.style.setProperty('pointer-events', 'none', 'important');
+      }
+    } catch (e) {}
+  }
+  setInterval(hideAppPrompt, 500);
+
+  // belt and braces: swallow any tap on an "open app" element
+  doc.addEventListener('click', function (e) {
+    var el = e.target && e.target.closest ? e.target.closest('a, button, [role="button"]') : null;
+    if (!el) return;
+    var t = (el.textContent || '').trim();
+    var h = (el.getAttribute && el.getAttribute('href')) || '';
+    if (/^open\s+(the\s+)?(youtube\s+)?app$/i.test(t) || /^(intent|vnd\.youtube|youtube):/i.test(h)) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  }, true);
 
   var forced = false, done = false, timer = null;
 
@@ -324,7 +367,11 @@ const YT_JS = `
       if (forced) return;
       var v = bestVideo();
       if (!v) return;
-      if (!v.paused) { done = true; clearInterval(timer); return; }
+      if (!v.paused) {
+        done = true; clearInterval(timer);
+        if (!startedSent) { startedSent = true; post({ t: 'started' }); }
+        return;
+      }
       if (!done) v.muted = true;            // first short always starts muted
       var p; try { p = v.play(); } catch (e) {}
       if (p && p.catch) p.catch(function () {});
@@ -345,7 +392,7 @@ true;
 `;
 
 const YT_ALLOWED =
-  /^https:\/\/([\w-]+\.)?(youtube\.com|ytimg\.com|googlevideo\.com|gstatic\.com|googleapis\.com|ggpht\.com|google\.com)/;
+  /^https:\/\/([\w-]+\.)?(youtube\.com|ytimg\.com|googlevideo\.com|gstatic\.com|googleapis\.com|ggpht\.com|google\.com|googleusercontent\.com|google\.co\.in)/;
 const IG_ALLOWED =
   /^https:\/\/([\w-]+\.)?(instagram\.com|facebook\.com|cdninstagram\.com|fbcdn\.net)/;
 
@@ -567,7 +614,7 @@ export default function ReelsScreen() {
 
   // Never leave the spinner up for long
   useEffect(() => {
-    const t = setTimeout(() => setLoading(false), 4000);
+    const t = setTimeout(() => setLoading(false), 10000);
     return () => clearTimeout(t);
   }, []);
 
@@ -596,7 +643,7 @@ export default function ReelsScreen() {
       setVisited((v) => (v[next] ? v : { ...v, [next]: true }));
       if (!loadedRef.current[next]) {
         setLoading(true);
-        setTimeout(() => setLoading(false), 4000);
+        setTimeout(() => setLoading(false), 10000);
       }
       inject(next, "resume");
     },
@@ -630,6 +677,13 @@ export default function ReelsScreen() {
           `ih:${m.ih} top:${m.top} bottom:${m.bottom} vh:${m.vh} snap:${m.snapped ? 1 : 0}`,
         );
       }
+    } catch {}
+  }, []);
+
+  const onYtMessage = useCallback((e: WebViewMessageEvent) => {
+    try {
+      const m = JSON.parse(e.nativeEvent.data);
+      if (m?.t === "started" && sourceRef.current === "yt") setLoading(false);
     } catch {}
   }, []);
 
@@ -745,6 +799,8 @@ export default function ReelsScreen() {
               style={ytStyle}
               userAgent={USER_AGENT}
               domStorageEnabled
+              sharedCookiesEnabled
+              thirdPartyCookiesEnabled
               javaScriptEnabled
               cacheEnabled
               allowsInlineMediaPlayback
@@ -756,18 +812,16 @@ export default function ReelsScreen() {
               startInLoadingState={false}
               injectedJavaScriptBeforeContentLoaded={YT_JS}
               injectedJavaScript={YT_JS}
+              onMessage={onYtMessage}
               onLoadEnd={() => {
                 loadedRef.current.yt = true;
-                if (sourceRef.current === "yt") setLoading(false);
                 if (sourceRef.current === "yt" && focusedRef.current)
                   inject("yt", "resume");
               }}
               // no login: block Google sign-in pages, keep everything else inside
               onShouldStartLoadWithRequest={(req) => {
-                if (
-                  /accounts\.google\.com|ServiceLogin|\/signin/i.test(req.url)
-                )
-                  return false;
+                // block youtube:// , vnd.youtube:// , intent:// (these open the YouTube app)
+                if (!/^(https?:|about:)/i.test(req.url)) return false;
                 if (!YT_ALLOWED.test(req.url) && req.url.startsWith("http")) {
                   Linking.openURL(req.url);
                   return false;
@@ -850,6 +904,16 @@ export default function ReelsScreen() {
           ]}
         >
           <ActivityIndicator size="large" color={isDark ? "#fff" : "#4F46E5"} />
+          <Text
+            style={{
+              marginTop: 12,
+              fontSize: 14,
+              fontWeight: "600",
+              color: isDark ? "#94A3B8" : "#64748B",
+            }}
+          >
+            Loading reels…
+          </Text>
         </View>
       )}
     </View>
