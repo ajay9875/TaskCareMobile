@@ -14,6 +14,7 @@ import { authAlerts } from "../utils/authAlerts";
 import { getActiveChatTeam } from "../utils/chatPresence";
 import { pickAndUpload } from "../utils/imageUpload";
 import { storyEvents } from "../utils/storyEvents";
+import { pickAndUploadStory } from "../utils/storyUpload";
 
 import {
   ActivityIndicator,
@@ -115,6 +116,27 @@ function MainLayout() {
   const [myStoryGroup, setMyStoryGroup] = useState<any>(null);
   const [viewerOpen, setViewerOpen] = useState(false);
 
+  // Inside MainLayout, near your other states
+  const [globalStoryVisible, setGlobalStoryVisible] = useState(false);
+  const [globalStoryIndex, setGlobalStoryIndex] = useState(0);
+  const [globalStoryGroups, setGlobalStoryGroups] = useState<any[]>([]);
+
+  // Add a function to fetch the stories
+  const fetchAllStories = useCallback(async () => {
+    try {
+      const res = await fetch(`${API_BASE}/stories`, { credentials: "include" });
+      const data = await res.json();
+      if (data.status === "success") {
+        setGlobalStoryGroups(data.groups || []);
+      }
+    } catch (e) {}
+  }, []);
+
+  // Fetch stories when the app opens
+  useEffect(() => {
+    if (isLoggedIn) fetchAllStories();
+  }, [isLoggedIn, fetchAllStories]);
+
   const lastAvatarFetchRef = useRef(0);
 
   const fetchAvatar = useCallback(async (force = false) => {
@@ -195,7 +217,7 @@ function MainLayout() {
   const uploadStory = async () => {
     if (storyBusy) return;
     setStoryBusy(true);
-    const r = await pickAndUpload({ path: "/stories" });
+    const r = await pickAndUploadStory();
     setStoryBusy(false);
 
     if (r.canceled) return;
@@ -251,15 +273,41 @@ function MainLayout() {
   };
   const lastHandledNotifIdRef = useRef<string | null>(null);
 
-  const openFromNotification = (data: any, notificationId?: string) => {
+const openFromNotification = (data: any, notificationId?: string) => {
     if (!data) return;
-    if (notificationId && lastHandledNotifIdRef.current === notificationId)
-      return;
+    if (notificationId && lastHandledNotifIdRef.current === notificationId) return;
     if (notificationId) lastHandledNotifIdRef.current = notificationId;
 
     if (data.screen === "steps") {
       routerRef.current.push("/steps");
-    } else if (data.screen === "team-chat" && data.team_id) {
+    } 
+    // 🚨 UPDATE THIS BLOCK
+    else if (data.screen === "story" && data.user_id) {
+      const targetId = Number(data.user_id);
+      
+      // If groups are loaded, find the index and open
+      if (globalStoryGroups.length > 0) {
+        const idx = globalStoryGroups.findIndex(g => g.user_id === targetId);
+        if (idx !== -1) {
+          setGlobalStoryIndex(idx);
+          setGlobalStoryVisible(true);
+        }
+      } else {
+        // If groups aren't loaded yet, fetch them then open
+        fetchAllStories().then(() => {
+          // Wait a tick for state to update, then find index
+          setTimeout(() => {
+             const idx = globalStoryGroups.findIndex(g => g.user_id === targetId);
+             if (idx !== -1) {
+               setGlobalStoryIndex(idx);
+               setGlobalStoryVisible(true);
+             }
+          }, 500);
+        });
+      }
+    }
+    // Existing block for team-chats
+    else if (data.screen === "team-chat" && data.team_id) {
       const teamIdNum = Number(data.team_id);
       if (!Number.isSafeInteger(teamIdNum) || teamIdNum <= 0) return;
       routerRef.current.push({
@@ -919,10 +967,17 @@ function MainLayout() {
         startGroup={0}
         onClose={() => setViewerOpen(false)}
         onChanged={() => {
-          // The StoryViewer component handles the actual deletion via API.
-          // We just need to refresh our local state to remove the deleted story.
           fetchMyStories();
         }}
+      />
+
+      {/* 🚨 ADD THIS NEW GLOBAL VIEWER */}
+      <StoryViewer
+        visible={globalStoryVisible}
+        groups={globalStoryGroups}
+        startGroup={globalStoryIndex}
+        onClose={() => setGlobalStoryVisible(false)}
+        onChanged={() => fetchAllStories()}
       />
 
       {/* ✅ PROFESSIONAL PROFILE PHOTO DIALOG */}

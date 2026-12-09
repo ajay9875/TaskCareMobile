@@ -405,12 +405,12 @@ function createStyles(
     quoteMark: { fontSize: ms(22), color: "#F59E0B" },
     quoteMarkDark: { color: "#FDE68A" },
     divider: {
-      width: s(40),
-      height: 2,
+      width: s(120),
+      height: 1,
       borderRadius: 1,
       backgroundColor: "#FED7AA",
     },
-    dividerDark: { backgroundColor: "#334155" },
+    dividerDark: { backgroundColor: "#636363" },
     signoff: {
       fontSize: ms(12),
       fontWeight: "700",

@@ -1,5 +1,6 @@
 import { Ionicons } from "@expo/vector-icons";
 import { Image } from "expo-image";
+import { useVideoPlayer, VideoView } from "expo-video";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -28,6 +29,9 @@ type Story = {
   created_at?: string | null;
   seen?: boolean;
   views?: number | null;
+  // 🚨 Added for video support
+  media_type?: string;
+  duration_seconds?: number | null;
 };
 export type StoryGroup = {
   user_id: number;
@@ -95,6 +99,40 @@ export default function StoryViewer({
   const story = group?.stories[si];
   const paused = holding || sheetOpen || busy;
 
+  // 🚨 VIDEO SETUP
+  const isVideo = story?.media_type === "video";
+  const [videoMs, setVideoMs] = useState(0);
+
+  const player = useVideoPlayer(isVideo ? (story?.url ?? null) : null, (p) => {
+    p.loop = false;
+  });
+
+  const durMs = isVideo
+    ? videoMs || (story?.duration_seconds ?? 15) * 1000
+    : STORY_MS;
+
+  useEffect(() => {
+    if (!isVideo) return;
+    const apply = () => {
+      const d = player.duration;
+      setVideoMs(d > 0 ? Math.round(d * 1000) : 0);
+      setImgReady(true);
+    };
+    if (player.status === "readyToPlay") apply();
+    const sub = player.addListener("statusChange", ({ status }) => {
+      if (status === "readyToPlay") apply();
+      else if (status === "error") setImgReady(true);
+    });
+    return () => sub.remove();
+  }, [player, isVideo]);
+
+  useEffect(() => {
+    if (!isVideo) return;
+    if (visible && imgReady && !paused) player.play();
+    else player.pause();
+  }, [isVideo, visible, imgReady, paused, player]);
+  // END VIDEO SETUP
+
   useEffect(() => {
     const id = progress.addListener(({ value }) => {
       cur.current = value;
@@ -117,6 +155,7 @@ export default function StoryViewer({
     progress.stopAnimation();
     progress.setValue(0);
     cur.current = 0;
+    setVideoMs(0); // 🚨 Reset video duration
     setImgReady(!story.url);
     setSheetOpen(false);
     if (!group?.is_me && !viewedRef.current.has(story.id)) {
@@ -154,7 +193,7 @@ export default function StoryViewer({
   // run the timer once the image is ready; pause-aware
   useEffect(() => {
     if (!visible || !story || !imgReady || paused) return;
-    const remaining = STORY_MS * (1 - cur.current);
+    const remaining = durMs * (1 - cur.current); // 🚨 Use durMs here
     const anim = Animated.timing(progress, {
       toValue: 1,
       duration: Math.max(remaining, 50),
@@ -165,7 +204,7 @@ export default function StoryViewer({
       if (finished) nextRef.current();
     });
     return () => anim.stop();
-  }, [visible, gi, si, imgReady, paused]);
+  }, [visible, gi, si, imgReady, paused, durMs]); // 🚨 Add durMs to dependency array
 
   const openViewers = async () => {
     if (!story) return;
@@ -282,13 +321,22 @@ export default function StoryViewer({
         {/* image + tap zones */}
         <View style={s.body}>
           {story.url ? (
-            <Image
-              source={{ uri: story.url, cacheKey: story.key }}
-              style={StyleSheet.absoluteFill}
-              contentFit="contain"
-              onLoad={() => setImgReady(true)}
-              onError={() => setImgReady(true)}
-            />
+            isVideo ? (
+              <VideoView
+                player={player}
+                style={StyleSheet.absoluteFill}
+                contentFit="contain"
+                nativeControls={false}
+              />
+            ) : (
+              <Image
+                source={{ uri: story.url, cacheKey: story.key }}
+                style={StyleSheet.absoluteFill}
+                contentFit="contain"
+                onLoad={() => setImgReady(true)}
+                onError={() => setImgReady(true)}
+              />
+            )
           ) : (
             <Text style={s.unavailable}>Story unavailable</Text>
           )}

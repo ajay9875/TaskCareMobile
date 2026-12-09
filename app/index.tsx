@@ -4,6 +4,8 @@ import NetInfo from "@react-native-community/netinfo";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { useResponsive } from "../hooks/useResponsive";
+import { useLocalSearchParams } from "expo-router";
+import { useEffect } from "react";
 
 import {
   ActivityIndicator,
@@ -106,6 +108,11 @@ export default function LandingScreen() {
   const [isFestivalLoading, setIsFestivalLoading] = useState(true);
 
   const [publicStats, setPublicStats] = useState<PublicStats | null>(null);
+
+  const params = useLocalSearchParams();
+  const [storyVisible, setStoryVisible] = useState(false);
+  const [startGroupIndex, setStartGroupIndex] = useState(0);
+  const [storyGroups, setStoryGroups] = useState<any[]>([]);
 
   const loadHomeData = useCallback(
     async (isRefresh = false) => {
@@ -221,6 +228,20 @@ export default function LandingScreen() {
     </View>
   );
 
+  // 🚨 ADD THIS EFFECT
+  useEffect(() => {
+    if (params.open_story_user_id && storyGroups.length > 0) {
+      const targetId = Number(params.open_story_user_id);
+      // Find the index of the user in the groups array
+      const groupIndex = storyGroups.findIndex(g => g.user_id === targetId);
+      
+      if (groupIndex !== -1) {
+        setStartGroupIndex(groupIndex);
+        setStoryVisible(true);
+      }
+    }
+  }, [params.open_story_user_id, storyGroups]);
+
   if (loading && !hasLoadedSuccessfully) {
     return (
       <View
@@ -283,6 +304,11 @@ export default function LandingScreen() {
             )}
           </TouchableOpacity>
         </View>
+
+      <AuthDialog
+        visible={isGuestDialogVisible}
+        onClose={() => setGuestDialogVisible(false)}
+      />
       </SafeAreaView>
     );
   }
@@ -396,7 +422,7 @@ export default function LandingScreen() {
                 />
               ),
               value: publicStats!.display.total_reel_time,
-              label: "Hrs Reels",
+              label: "Reels",
               caption: "Watched",
               fitValue: true,
             })}
