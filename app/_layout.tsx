@@ -174,16 +174,21 @@ function MainLayout() {
     if (avatarBusy) return;
     setAvatarBusy("uploading");
     const r = await pickAndUpload({ path: "/profile/avatar", square: true });
-    setAvatarBusy(null);
 
-    if (r.canceled) return;
+    if (r.canceled) {
+      setAvatarBusy(null);
+      return;
+    }
     if (!r.ok) {
+      setAvatarBusy(null);
       Alert.alert("Couldn't update photo", r.error || "Please try again.");
       return;
     }
-    setAvatarUrl(r.data.avatar_url ?? null);
-    setAvatarKey(r.data.avatar_key ?? null);
 
+    // Force fetch the latest avatar from the server instantly
+    await fetchAvatar(true);
+
+    setAvatarBusy(null);
     Alert.alert("Success", "Profile photo updated successfully.");
   };
 
@@ -521,12 +526,12 @@ function MainLayout() {
                         uri={avatarUrl}
                         cacheKey={avatarKey}
                         letter={avatarLetter}
-                        size={32}
+                        size={36}
                         bg="#4F46E5"
                         fontSize={15}
                         borderWidth={2}
                         borderColor="#E2E8F0"
-                        onImageError={() => fetchAvatar()}
+                        onImageError={() => fetchAvatar(true)}
                       />
                     ) : (
                       <Ionicons
@@ -621,7 +626,7 @@ function MainLayout() {
                         size={72}
                         bg="#6200EE"
                         fontSize={28}
-                        onImageError={() => fetchAvatar()}
+                        onImageError={() => fetchAvatar(true)}
                       />
                     </View>
 
@@ -756,26 +761,6 @@ function MainLayout() {
                       style={[styles.menuText, isDark && { color: "#E2E8F0" }]}
                     >
                       Edit Profile
-                    </Text>
-                  </TouchableOpacity>
-
-                  <TouchableOpacity
-                    style={styles.menuItem}
-                    onPress={() => {
-                      setHeaderModalVisible(false);
-                      router.push("/teams");
-                    }}
-                  >
-                    <MaterialCommunityIcons
-                      name="account-group"
-                      size={22}
-                      color="#0284C7"
-                      style={{ marginRight: 14 }}
-                    />
-                    <Text
-                      style={[styles.menuText, isDark && { color: "#E2E8F0" }]}
-                    >
-                      My Team
                     </Text>
                   </TouchableOpacity>
 
@@ -1859,7 +1844,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
     paddingHorizontal: 20,
-    paddingVertical: 12,
+    paddingVertical: 5,
     backgroundColor: "#fff",
     borderBottomWidth: 1,
     borderBottomColor: "#eee",

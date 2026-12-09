@@ -291,27 +291,6 @@ export default function LandingScreen() {
     <SafeAreaView
       style={{ flex: 1, backgroundColor: isDark ? "#0F172A" : "#f8f9fa" }}
     >
-      {isLoggedIn && (
-        <View
-          style={[
-            styles.signedInBanner,
-            isDark && { backgroundColor: "#064E3B", borderColor: "#059669" },
-          ]}
-        >
-          <Ionicons
-            name="person-circle"
-            size={ms(26)}
-            color={isDark ? "#6EE7B7" : "#2e7d32"}
-          />
-          <Text style={[styles.signedInText, isDark && { color: "#D1FAE5" }]}>
-            Signed in as{" "}
-            <Text style={{ fontWeight: "bold" }}>
-              {user?.name?.split(" ")[0]}
-            </Text>
-          </Text>
-        </View>
-      )}
-
       <ScrollView
         contentContainerStyle={styles.scrollContainer}
         refreshControl={
@@ -417,7 +396,7 @@ export default function LandingScreen() {
                 />
               ),
               value: publicStats!.display.total_reel_time,
-              label: "Reels",
+              label: "Hrs Reels",
               caption: "Watched",
               fitValue: true,
             })}
@@ -926,6 +905,109 @@ export default function LandingScreen() {
           </View>
         </View>
 
+        {/* Stories & Reels Card */}
+        <View
+          style={[
+            styles.card,
+            isDark && { backgroundColor: "#1E293B", borderColor: "#334155" },
+          ]}
+        >
+          <View style={styles.cardHeader}>
+            <Ionicons
+              name="play-circle"
+              size={ms(24)}
+              color="#4ecca3"
+              style={styles.cardIcon}
+            />
+            <Text style={[styles.cardTitle, isDark && { color: "#F8FAFC" }]}>
+              Stories & Reels
+            </Text>
+          </View>
+          <View style={styles.featureRow}>
+            <View style={styles.iconWrapper}>
+              <MaterialCommunityIcons
+                name="camera-plus"
+                size={ms(18)}
+                color={isDark ? "#94A3B8" : "#555"}
+              />
+            </View>
+            <Text style={[styles.featureText, isDark && { color: "#CBD5E1" }]}>
+              Share 24-hour Stories – Upload moments and view friends' stories.
+            </Text>
+          </View>
+          <View style={styles.featureRow}>
+            <View style={styles.iconWrapper}>
+              <Ionicons
+                name="play"
+                size={ms(18)}
+                color={isDark ? "#94A3B8" : "#555"}
+              />
+            </View>
+            <Text style={[styles.featureText, isDark && { color: "#CBD5E1" }]}>
+              Watch Instagram/YouTube Reels – Scroll and watch short videos
+              directly in the app.
+            </Text>
+          </View>
+        </View>
+
+        {/* How to use Stories & Reels */}
+        <View style={styles.stepsBox}>
+          <Text style={[styles.stepsTitle, isDark && { color: "#F8FAFC" }]}>
+            How to use Stories & Reels:
+          </Text>
+          <View style={styles.stepRow}>
+            <View style={styles.iconWrapper}>
+              <Ionicons
+                name="person-circle-outline"
+                size={ms(20)}
+                color="#4ecca3"
+              />
+            </View>
+            <Text style={[styles.stepText, isDark && { color: "#CBD5E1" }]}>
+              1. Tap the profile icon in the header to view or add a story.
+            </Text>
+          </View>
+          <View style={styles.stepRow}>
+            <View style={styles.iconWrapper}>
+              <Ionicons
+                name="add-circle-outline"
+                size={ms(20)}
+                color="#4ecca3"
+              />
+            </View>
+            <Text style={[styles.stepText, isDark && { color: "#CBD5E1" }]}>
+              2. Select "Add Story" to upload a photo. It will be visible to
+              your team for 24 hours.
+            </Text>
+          </View>
+          <View style={styles.stepRow}>
+            <View style={styles.iconWrapper}>
+              <Ionicons
+                name="play-circle-outline"
+                size={ms(20)}
+                color="#4ecca3"
+              />
+            </View>
+            <Text style={[styles.stepText, isDark && { color: "#CBD5E1" }]}>
+              3. Tap on "Reels" in the bottom menu to watch and interact with
+              short videos.
+            </Text>
+          </View>
+          <View style={styles.stepRow}>
+            <View style={styles.iconWrapper}>
+              <MaterialCommunityIcons
+                name="delete-outline"
+                size={ms(20)}
+                color="#4ecca3"
+              />
+            </View>
+            <Text style={[styles.stepText, isDark && { color: "#CBD5E1" }]}>
+              4. To delete a story, tap the trash icon while viewing it. It will
+              be removed instantly.
+            </Text>
+          </View>
+        </View>
+
         {/* Task Manager Card */}
         <View
           style={[
@@ -1106,7 +1188,8 @@ function createStyles(
       borderRadius: s(14),
       paddingVertical: vs(8),
       paddingHorizontal: s(16),
-      marginBottom: vs(14),
+      marginBottom: vs(10),
+      marginTop: vs(5),
       borderWidth: 1,
       borderColor: "#e9ecef",
     },
@@ -1121,7 +1204,7 @@ function createStyles(
     greetingSubtext: {
       fontSize: ms(13),
       color: "#64748B",
-      marginTop: vs(4),
+      marginTop: vs(3),
       lineHeight: ms(18),
     },
 
@@ -1148,27 +1231,11 @@ function createStyles(
       marginBottom: vs(4),
     },
 
-    signedInBanner: {
-      flexDirection: "row",
-      alignItems: "center",
-      justifyContent: "center",
-      backgroundColor: "#e8f5e9",
-      borderColor: "#2e7d32",
-      borderWidth: 1.5,
-      paddingVertical: vs(8),
-      paddingHorizontal: s(18),
-      borderRadius: s(30),
-      marginTop: vs(16),
-      marginBottom: vs(0),
-      alignSelf: "center",
-      gap: s(10),
-    },
-    signedInText: { fontSize: ms(15), color: "#1b5e20" },
-
     container: { flex: 1, paddingHorizontal: s(15) },
     scrollContainer: {
-      padding: s(20),
+      padding: s(15),
       paddingBottom: vs(30),
+      paddingTop: vs(10),
       alignItems: "center",
     },
 
