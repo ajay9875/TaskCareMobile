@@ -273,7 +273,7 @@ function MainLayout() {
   };
   const lastHandledNotifIdRef = useRef<string | null>(null);
 
-const openFromNotification = (data: any, notificationId?: string) => {
+  const openFromNotification = (data: any, notificationId?: string) => {
     if (!data) return;
     if (notificationId && lastHandledNotifIdRef.current === notificationId) return;
     if (notificationId) lastHandledNotifIdRef.current = notificationId;
@@ -281,11 +281,11 @@ const openFromNotification = (data: any, notificationId?: string) => {
     if (data.screen === "steps") {
       routerRef.current.push("/steps");
     } 
-    // 🚨 UPDATE THIS BLOCK
+    // 🚨 FIXED BLOCK
     else if (data.screen === "story" && data.user_id) {
       const targetId = Number(data.user_id);
       
-      // If groups are loaded, find the index and open
+      // 1. If groups are already loaded
       if (globalStoryGroups.length > 0) {
         const idx = globalStoryGroups.findIndex(g => g.user_id === targetId);
         if (idx !== -1) {
@@ -293,20 +293,25 @@ const openFromNotification = (data: any, notificationId?: string) => {
           setGlobalStoryVisible(true);
         }
       } else {
-        // If groups aren't loaded yet, fetch them then open
-        fetchAllStories().then(() => {
-          // Wait a tick for state to update, then find index
-          setTimeout(() => {
-             const idx = globalStoryGroups.findIndex(g => g.user_id === targetId);
-             if (idx !== -1) {
-               setGlobalStoryIndex(idx);
-               setGlobalStoryVisible(true);
-             }
-          }, 500);
+        // 2. If groups aren't loaded, fetch them, then use the fresh data directly
+        fetchAllStories().then(async () => {
+          // Re-fetch the data synchronously to get the latest state
+          const res = await fetch(`${API_BASE}/stories`, { credentials: "include" });
+          const freshData = await res.json();
+          
+          if (freshData.status === "success") {
+            const groups = freshData.groups || [];
+            setGlobalStoryGroups(groups); // Update state
+            
+            const idx = groups.findIndex((g: any) => g.user_id === targetId);
+            if (idx !== -1) {
+              setGlobalStoryIndex(idx);
+              setGlobalStoryVisible(true);
+            }
+          }
         });
       }
     }
-    // Existing block for team-chats
     else if (data.screen === "team-chat" && data.team_id) {
       const teamIdNum = Number(data.team_id);
       if (!Number.isSafeInteger(teamIdNum) || teamIdNum <= 0) return;
@@ -321,7 +326,7 @@ const openFromNotification = (data: any, notificationId?: string) => {
       });
     }
   };
-
+  
   useEffect(() => {
     const handleDeepLink = ({ url }: { url: string }) => {
       const parsed = Linking.parse(url);

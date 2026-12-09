@@ -1,11 +1,9 @@
 // app/index.tsx
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import NetInfo from "@react-native-community/netinfo";
-import { useFocusEffect, useRouter } from "expo-router";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useResponsive } from "../hooks/useResponsive";
-import { useLocalSearchParams } from "expo-router";
-import { useEffect } from "react";
 
 import {
   ActivityIndicator,
@@ -228,11 +226,12 @@ export default function LandingScreen() {
     </View>
   );
 
-  // 🚨 ADD THIS EFFECT
+  // 🚨 UPDATED EFFECT
   useEffect(() => {
+    // Only run if we have the param AND we have fetched the groups
     if (params.open_story_user_id && storyGroups.length > 0) {
       const targetId = Number(params.open_story_user_id);
-      // Find the index of the user in the groups array
+      
       const groupIndex = storyGroups.findIndex(g => g.user_id === targetId);
       
       if (groupIndex !== -1) {
@@ -240,7 +239,7 @@ export default function LandingScreen() {
         setStoryVisible(true);
       }
     }
-  }, [params.open_story_user_id, storyGroups]);
+  }, [params.open_story_user_id, storyGroups]); // 👈 Make sure storyGroups is in the dependency array
 
   if (loading && !hasLoadedSuccessfully) {
     return (
@@ -305,10 +304,10 @@ export default function LandingScreen() {
           </TouchableOpacity>
         </View>
 
-      <AuthDialog
-        visible={isGuestDialogVisible}
-        onClose={() => setGuestDialogVisible(false)}
-      />
+        <AuthDialog
+          visible={isGuestDialogVisible}
+          onClose={() => setGuestDialogVisible(false)}
+        />
       </SafeAreaView>
     );
   }
