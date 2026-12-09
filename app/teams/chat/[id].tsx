@@ -35,6 +35,7 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
+import Avatar from "../../../components/Avatar";
 import { useAuth } from "../../../context/AuthContext";
 import { useTheme } from "../../../context/ThemeContext";
 import { setActiveChatTeam } from "../../../utils/chatPresence";
@@ -906,12 +907,22 @@ export default function TeamChatScreen() {
     id?: string | string[];
     name?: string | string[];
     dm?: string | string[];
+    avatar_url?: string | string[];
+    avatar_key?: string | string[];
   }>();
   const dmRaw = Array.isArray(params.dm) ? params.dm[0] : params.dm;
   const isDM = dmRaw === "1";
   const raw = params.idx ?? params.id;
   const id = Array.isArray(raw) ? raw[0] : raw;
   const name = Array.isArray(params.name) ? params.name[0] : params.name;
+
+  // Extract avatar params
+  const initialAvatarUrl = Array.isArray(params.avatar_url)
+    ? params.avatar_url[0]
+    : params.avatar_url;
+  const initialAvatarKey = Array.isArray(params.avatar_key)
+    ? params.avatar_key[0]
+    : params.avatar_key;
 
   const teamId = Number(id);
   const validTeamId = Number.isSafeInteger(teamId) && teamId > 0;
@@ -956,6 +967,34 @@ export default function TeamChatScreen() {
 
   const [showJump, setShowJump] = useState(false);
   const [newCount, setNewCount] = useState(0);
+
+  // Avatar state for the header
+  const [otherAvatar, setOtherAvatar] = useState({
+    url: initialAvatarUrl || "",
+    key: initialAvatarKey || "",
+  });
+
+  // Fallback to fetch avatar if opened via notification (no params passed)
+  useEffect(() => {
+    if (!initialAvatarUrl && validTeamId && isDM) {
+      fetch(`${API_BASE}/dm/list`, { credentials: "include" })
+        .then((res) => res.json())
+        .then((data) => {
+          if (data.status === "success") {
+            const chat = data.chats?.find(
+              (c: any) => Number(c.team_id) === teamId,
+            );
+            if (chat?.other) {
+              setOtherAvatar({
+                url: chat.other.avatar_url || "",
+                key: chat.other.avatar_key || "",
+              });
+            }
+          }
+        })
+        .catch(() => {});
+    }
+  }, [initialAvatarUrl, validTeamId, isDM, teamId]);
 
   const lastIdRef = useRef(0);
   const oldestIdRef = useRef(0);
@@ -1881,21 +1920,25 @@ export default function TeamChatScreen() {
             <Ionicons name="chevron-back" size={24} color={colors.text} />
           </TouchableOpacity>
 
-          <View style={styles.headerAvatar}>
-            {isDM ? (
-              <Text
-                style={{ fontWeight: "800", fontSize: 16, color: ON_ACCENT }}
-              >
-                {displayName.charAt(0).toUpperCase()}
-              </Text>
-            ) : (
+          {/* Updated Avatar Header */}
+          {isDM ? (
+            <Avatar
+              uri={otherAvatar.url}
+              cacheKey={otherAvatar.key}
+              letter={displayName.charAt(0).toUpperCase()}
+              size={38}
+              bg={avatarColor(teamId)}
+              fontSize={16}
+            />
+          ) : (
+            <View style={styles.headerAvatar}>
               <MaterialCommunityIcons
                 name="account-group"
                 size={22}
                 color={ON_ACCENT}
               />
-            )}
-          </View>
+            </View>
+          )}
 
           <View style={{ flex: 1, marginLeft: 10 }}>
             <Text style={styles.headerTitle} numberOfLines={1}>

@@ -19,7 +19,7 @@ import Avatar from "./Avatar";
 
 const API_BASE = process.env.EXPO_PUBLIC_BASE_API;
 const STORY_MS = 5000;
-const MAX_STORIES = 3;
+const MAX_STORIES = 5;
 
 type Story = {
   id: number;
@@ -76,7 +76,7 @@ export default function StoriesBar({ isDark }: { isDark: boolean }) {
     if ((me?.stories.length ?? 0) >= MAX_STORIES) {
       Alert.alert(
         "Story limit reached",
-        `You can have up to ${MAX_STORIES} stories. Delete one to add another.`,
+        `You can have up to ${MAX_STORIES} stories. Please wait for them to expire or delete them before adding new ones.`,
       );
       return;
     }

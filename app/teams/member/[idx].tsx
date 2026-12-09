@@ -13,6 +13,7 @@ import {
   View,
 } from "react-native";
 import Svg, { Circle } from "react-native-svg";
+import Avatar from "../../../components/Avatar";
 import { useAuth } from "../../../context/AuthContext";
 import { useTheme } from "../../../context/ThemeContext";
 import {
@@ -40,6 +41,8 @@ type MemberInfo = {
   id: number;
   name: string;
   email: string;
+  avatar_url?: string;
+  avatar_key?: string;
   last_seen?: string | null;
   last_status_change?: string | null;
   is_signed_in?: boolean;
@@ -265,9 +268,16 @@ export default function TeamMemberHistory() {
 
     return (
       <View style={ms.userHeaderCard}>
-        <View style={ms.userAvatar}>
-          <Text style={ms.userAvatarText}>{initial}</Text>
-        </View>
+        <Avatar
+          uri={userInfo.avatar_url}
+          cacheKey={userInfo.avatar_key}
+          letter={initial}
+          size={54}
+          bg={c.accent}
+          fontSize={22}
+          borderWidth={0}
+        />
+
         <View style={{ flex: 1, marginLeft: 14 }}>
           <View style={ms.nameRow}>
             <Text style={ms.userName}>{userInfo.name}</Text>

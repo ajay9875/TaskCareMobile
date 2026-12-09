@@ -204,6 +204,9 @@ export default function StoryViewer({
               Alert.alert("Couldn't delete", "Please try again.");
               return;
             }
+
+            // 🚨 Show success message before closing
+            Alert.alert("Success", "Story deleted successfully");
             close();
           } catch {
             Alert.alert("Couldn't delete", "Check your internet connection.");

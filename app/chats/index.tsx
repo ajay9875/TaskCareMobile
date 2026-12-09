@@ -25,7 +25,14 @@ const ACCENT = "#4ecca3";
 
 type Chat = {
   team_id: number;
-  other: { id: number; name: string; avatar_url?: string; avatar_key?: string };
+  other: {
+    id: number;
+    name: string;
+    avatar_url?: string;
+    avatar_key?: string;
+  };
+  avatar_url?: string;
+  avatar_key?: string;
   last_message: string;
   last_from_me: boolean;
   last_at: string | null;
@@ -172,10 +179,22 @@ export default function ChatsScreen() {
     return m;
   }, [storyGroups]);
 
-  const openChat = (teamId: number, name: string) =>
+  const openChat = (
+    teamId: number,
+    name: string,
+    avatarUrl?: string,
+    avatarKey?: string,
+  ) =>
     router.push({
       pathname: "/teams/chat/[id]",
-      params: { idx: String(teamId), id: String(teamId), name, dm: "1" },
+      params: {
+        idx: String(teamId),
+        id: String(teamId),
+        name,
+        dm: "1",
+        avatar_url: avatarUrl || "",
+        avatar_key: avatarKey || "",
+      },
     });
 
   const openPicker = async () => {
@@ -232,7 +251,8 @@ export default function ChatsScreen() {
         return;
       }
       setPickerOpen(false);
-      openChat(data.team_id, p.name);
+      // Pass avatar when starting new DM too
+      openChat(data.team_id, p.name, p.avatar_url, p.avatar_key);
     } catch {
       Alert.alert("Network error", "Please try again.");
     }
@@ -260,7 +280,14 @@ export default function ChatsScreen() {
       <TouchableOpacity
         style={[styles.row, { borderBottomColor: c.border }]}
         activeOpacity={0.7}
-        onPress={() => openChat(item.team_id, item.other.name)}
+        onPress={() =>
+          openChat(
+            item.team_id,
+            item.other.name,
+            item.other.avatar_url,
+            item.other.avatar_key,
+          )
+        }
       >
         <TouchableOpacity
           activeOpacity={0.8}
@@ -280,8 +307,8 @@ export default function ChatsScreen() {
             }}
           >
             <Avatar
-              uri={item.other.avatar_url}
-              cacheKey={item.other.avatar_key}
+              uri={item.other.avatar_url || item.avatar_url}
+              cacheKey={item.other.avatar_key || item.avatar_key}
               letter={item.other.name?.charAt(0)?.toUpperCase() || "?"}
               size={50}
               bg={avatarColor(item.other.id)}

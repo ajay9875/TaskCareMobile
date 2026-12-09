@@ -6,13 +6,59 @@ import { useEffect, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
+  StyleSheet,
   Text,
   TouchableOpacity,
   View,
 } from "react-native";
 import Svg, { Circle } from "react-native-svg";
+import Avatar from "../components/Avatar"; // Import Avatar
+import { useAuth } from "../context/AuthContext"; // Import useAuth for user ID
 import { useTheme } from "../context/ThemeContext";
-import { getFitColors, getFitStyles } from "../utils/fitTheme";
+import { getFitColors, getFitStyles, type FitColors } from "../utils/fitTheme";
+
+const API_BASE = process.env.EXPO_PUBLIC_BASE_API;
+
+// Styles for the user header card
+function createHistoryStyles(c: FitColors) {
+  return StyleSheet.create({
+    userHeaderCard: {
+      flexDirection: "row",
+      alignItems: "center",
+      backgroundColor: c.surface,
+      borderRadius: 18,
+      padding: 14,
+      marginBottom: 16,
+      borderWidth: 1.5,
+      borderColor: c.border,
+    },
+    userName: { color: c.text, fontSize: 18, fontWeight: "800" },
+    userEmail: { color: c.muted, fontSize: 13, marginTop: 2 },
+    userId: {
+      color: c.accentText,
+      fontSize: 11,
+      marginTop: 4,
+      fontWeight: "700",
+      letterSpacing: 0.6,
+    },
+    metaPill: {
+      flexDirection: "row",
+      alignItems: "center",
+      backgroundColor: c.chipBg,
+      paddingHorizontal: 8,
+      paddingVertical: 4,
+      borderRadius: 10,
+      borderWidth: 1,
+      borderColor: c.chipBorder,
+      gap: 5,
+    },
+    metaPillText: { fontSize: 11, fontWeight: "700", letterSpacing: 0.2 },
+    metaDot: { width: 6, height: 6, borderRadius: 3 },
+  });
+}
+
+const lightHistoryStyles = createHistoryStyles(getFitColors(false));
+const darkHistoryStyles = createHistoryStyles(getFitColors(true));
 
 export default function HistoryScreen() {
   const [history, setHistory] = useState<any[]>([]);
@@ -21,17 +67,38 @@ export default function HistoryScreen() {
   const [hasNetError, setHasNetError] = useState(false);
   const [summary, setSummary] = useState<any>(null);
 
+  // Avatar state
+  const [avatarData, setAvatarData] = useState<{
+    url?: string | null;
+    key?: string | null;
+  }>({});
+
   const { theme } = useTheme();
+  const { user } = useAuth(); // Get current user
   const isDark = theme === "dark";
   const c = getFitColors(isDark);
   const styles = getFitStyles(isDark);
+  const hs = isDark ? darkHistoryStyles : lightHistoryStyles;
 
-  const API_BASE = process.env.EXPO_PUBLIC_BASE_API;
   const router = useRouter();
 
   useEffect(() => {
     fetchHistory();
+    fetchAvatar();
   }, []);
+
+  const fetchAvatar = async () => {
+    try {
+      const res = await fetch(`${API_BASE}/profile/avatar`, {
+        credentials: "include",
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      setAvatarData({ url: data.avatar_url, key: data.avatar_key });
+    } catch {
+      // Ignore avatar fetch errors, fallback to letter
+    }
+  };
 
   const fetchHistory = async () => {
     const controller = new AbortController();
@@ -96,6 +163,55 @@ export default function HistoryScreen() {
     }
   };
 
+  const renderUserHeader = () => {
+    if (!user) return null;
+    const initial = user.name?.trim().charAt(0).toUpperCase() || "?";
+
+    return (
+      <View style={hs.userHeaderCard}>
+        <Avatar
+          uri={avatarData.url}
+          cacheKey={avatarData.key}
+          letter={initial}
+          size={54}
+          bg={c.accent}
+          fontSize={22}
+          borderWidth={0}
+        />
+
+        <View style={{ flex: 1, marginLeft: 14 }}>
+          <Text style={hs.userName}>{user.name}</Text>
+          <Text style={hs.userEmail} numberOfLines={1}>
+            {user.email}
+          </Text>
+          <Text style={hs.userId}>User ID #{user.id}</Text>
+
+          <View
+            style={{
+              flexDirection: "row",
+              flexWrap: "wrap",
+              marginTop: 8,
+              gap: 6,
+            }}
+          >
+            <View style={hs.metaPill}>
+              <View style={[hs.metaDot, { backgroundColor: c.success }]} />
+              <Text style={[hs.metaPillText, { color: c.success }]}>
+                Active Now
+              </Text>
+            </View>
+            <View style={hs.metaPill}>
+              <Ionicons name="flag-outline" size={11} color={c.accentText} />
+              <Text style={[hs.metaPillText, { color: c.accentText }]}>
+                Target {target.toLocaleString()}
+              </Text>
+            </View>
+          </View>
+        </View>
+      </View>
+    );
+  };
+
   const renderHeaderSummary = () => {
     if (history.length === 0) return null;
 
@@ -157,7 +273,6 @@ export default function HistoryScreen() {
             <Text style={styles.stripVal}>{summary?.reel_time ?? "0s"}</Text>
           </View>
           <View style={styles.stripMetricDivider} />
-
           <View style={styles.stripMetric}>
             <MaterialCommunityIcons
               name="calendar-check"
@@ -202,7 +317,6 @@ export default function HistoryScreen() {
     const stepsLeft = Math.max(0, dayTarget - walkSteps);
     const percentage = Math.min(100, (walkSteps / dayTarget) * 100);
 
-    // Thin ring math
     const radius = 38;
     const strokeWidth = 5;
     const circumference = 2 * Math.PI * radius;
@@ -222,36 +336,38 @@ export default function HistoryScreen() {
             {item.date_full ?? item.date}
           </Text>
           {item.reel_seconds > 0 && (
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-            <Ionicons name="play-circle" size={16} color={"#f82cff"} />
-            <Text
-              style={[
-                styles.stripLabel,
-                {
-                  fontWeight: "800",
-                  includeFontPadding: false,
-                  lineHeight: 16,
-                  marginTop: 0,
-                  marginBottom: 0,
-                },
-              ]}
+            <View
+              style={{ flexDirection: "row", alignItems: "center", gap: 6 }}
             >
-              {item.reel_time}
-            </Text>
-            <Text
-              style={[
-                styles.stripLabel,
-                {
-                  includeFontPadding: false,
-                  lineHeight: 16,
-                  marginTop: 0,
-                  marginBottom: 0,
-                },
-              ]}
-            >
-              Reel Watched
-            </Text>
-          </View>
+              <Ionicons name="play-circle" size={16} color={"#f82cff"} />
+              <Text
+                style={[
+                  styles.stripLabel,
+                  {
+                    fontWeight: "800",
+                    includeFontPadding: false,
+                    lineHeight: 16,
+                    marginTop: 0,
+                    marginBottom: 0,
+                  },
+                ]}
+              >
+                {item.reel_time}
+              </Text>
+              <Text
+                style={[
+                  styles.stripLabel,
+                  {
+                    includeFontPadding: false,
+                    lineHeight: 16,
+                    marginTop: 0,
+                    marginBottom: 0,
+                  },
+                ]}
+              >
+                Reel Watched
+              </Text>
+            </View>
           )}
         </View>
 
@@ -443,7 +559,12 @@ export default function HistoryScreen() {
           keyExtractor={(item) => item.date_iso ?? item.date}
           renderItem={renderDayBlock}
           extraData={isDark}
-          ListHeaderComponent={renderHeaderSummary}
+          ListHeaderComponent={
+            <>
+              {renderUserHeader()}
+              {renderHeaderSummary()}
+            </>
+          }
           ListEmptyComponent={renderEmptyHistory}
           contentContainerStyle={styles.listPadding}
           showsVerticalScrollIndicator={false}

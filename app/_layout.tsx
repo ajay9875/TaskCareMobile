@@ -183,6 +183,8 @@ function MainLayout() {
     }
     setAvatarUrl(r.data.avatar_url ?? null);
     setAvatarKey(r.data.avatar_key ?? null);
+
+    Alert.alert("Success", "Profile photo updated successfully.");
   };
 
   const uploadStory = async () => {
@@ -220,28 +222,13 @@ function MainLayout() {
       }
       setAvatarUrl(null);
       setAvatarKey(null);
+
+      // ✅ Move success alert here
+      Alert.alert("Success", "Profile photo removed successfully.");
     } catch {
       Alert.alert("Couldn't remove photo", "Check your internet connection.");
     } finally {
       setAvatarBusy(null);
-    }
-  };
-
-  const deleteStory = async () => {
-    if (!myStoryGroup || !myStoryGroup.stories?.length) return;
-    setIsDeletingStory(true);
-
-    try {
-      // We don't call the API here because StoryViewer already did it.
-      // We just update the UI state to reflect the deletion.
-
-      setMyStoryGroup(null);
-      storyEvents.emit();
-      Alert.alert("Success", "Story deleted successfully");
-    } catch (e) {
-      Alert.alert("Error", "Could not delete story. Please try again.");
-    } finally {
-      setIsDeletingStory(false);
     }
   };
 
@@ -941,19 +928,15 @@ function MainLayout() {
       </Modal>
 
       {/* Story Viewer Component */}
-      {/* Story Viewer Component */}
       <StoryViewer
         visible={viewerOpen}
         groups={myStoryGroup ? [myStoryGroup] : []}
         startGroup={0}
         onClose={() => setViewerOpen(false)}
         onChanged={() => {
-          // This function runs when the story changes (e.g., gets deleted)
-          if (myStoryGroup) {
-            deleteStory(); // Calls the loading & success logic!
-          } else {
-            fetchMyStories();
-          }
+          // The StoryViewer component handles the actual deletion via API.
+          // We just need to refresh our local state to remove the deleted story.
+          fetchMyStories();
         }}
       />
 
