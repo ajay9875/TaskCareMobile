@@ -3,17 +3,19 @@ import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useMemo, useRef, useState } from "react";
 import {
-    ActivityIndicator,
-    Alert,
-    FlatList,
-    Modal,
-    RefreshControl,
-    StyleSheet,
-    Text,
-    TextInput,
-    TouchableOpacity,
-    View,
+  ActivityIndicator,
+  Alert,
+  FlatList,
+  Modal,
+  RefreshControl,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
 } from "react-native";
+import Avatar from "../../components/Avatar";
+import StoryViewer from "../../components/StoryViewer";
 import { useAuth } from "../../context/AuthContext";
 import { useTheme } from "../../context/ThemeContext";
 
@@ -23,7 +25,7 @@ const ACCENT = "#4ecca3";
 
 type Chat = {
   team_id: number;
-  other: { id: number; name: string };
+  other: { id: number; name: string; avatar_url?: string; avatar_key?: string };
   last_message: string;
   last_from_me: boolean;
   last_at: string | null;
@@ -31,7 +33,12 @@ type Chat = {
   unread: number;
   last_read_by_other?: boolean;
 };
-type Person = { user_id: number; name: string };
+type Person = {
+  user_id: number;
+  name: string;
+  avatar_url?: string;
+  avatar_key?: string;
+};
 
 const AVATAR_COLORS = [
   "#4F46E5",
@@ -95,6 +102,11 @@ export default function ChatsScreen() {
   const [pickerLoading, setPickerLoading] = useState(false);
   const [search, setSearch] = useState("");
 
+  // Stories
+  const [storyGroups, setStoryGroups] = useState<any[]>([]);
+  const [viewerOpen, setViewerOpen] = useState(false);
+  const [viewerStart, setViewerStart] = useState(0);
+
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const fetchChats = useCallback(async () => {
@@ -121,13 +133,28 @@ export default function ChatsScreen() {
     }
   }, [router]);
 
-  // Refresh on focus (so unread clears after returning from a chat) + poll
+  const loadStories = useCallback(async () => {
+    try {
+      const res = await fetch(`${API_BASE}/stories`, {
+        credentials: "include",
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data.status === "success") {
+        setStoryGroups(
+          (data.groups ?? []).filter((g: any) => g.stories?.length),
+        );
+      }
+    } catch {}
+  }, []);
+
   useFocusEffect(
     useCallback(() => {
       let cancelled = false;
       const tick = async () => {
         if (cancelled) return;
         await fetchChats();
+        await loadStories();
         if (cancelled) return;
         timerRef.current = setTimeout(tick, POLL_MS);
       };
@@ -136,13 +163,19 @@ export default function ChatsScreen() {
         cancelled = true;
         if (timerRef.current) clearTimeout(timerRef.current);
       };
-    }, [fetchChats]),
+    }, [fetchChats, loadStories]),
   );
+
+  const storyIndexByUser = useMemo(() => {
+    const m = new Map<number, number>();
+    storyGroups.forEach((g, i) => m.set(Number(g.user_id), i));
+    return m;
+  }, [storyGroups]);
 
   const openChat = (teamId: number, name: string) =>
     router.push({
       pathname: "/teams/chat/[id]",
-      params: { id: String(teamId), name, dm: "1" },
+      params: { idx: String(teamId), id: String(teamId), name, dm: "1" },
     });
 
   const openPicker = async () => {
@@ -153,39 +186,31 @@ export default function ChatsScreen() {
       const res = await fetch(`${API_BASE}/users/active`, {
         credentials: "include",
       });
-
-      // Check if the server responded with HTML (like a 404 or 500 error page)
       const text = await res.text();
       let data;
       try {
         data = JSON.parse(text);
       } catch (e) {
-        console.error("Server did not return JSON. Response was:", text);
-        Alert.alert(
-          "Server Error",
-          "The server returned an invalid response. Check the backend logs.",
-        );
+        Alert.alert("Server Error", "The server returned an invalid response.");
         setPeople([]);
         return;
       }
-
       if (!res.ok || data.status !== "success") {
-        console.error("API Error:", data);
         Alert.alert("Error", data.message || "Failed to load users.");
         setPeople([]);
         return;
       }
-
-      // Now we know data.users exists
       const activeUsers = data.users || [];
-
       const others = activeUsers
         .filter((u: any) => Number(u.user_id) !== Number(user?.id))
-        .map((u: any) => ({ user_id: u.user_id, name: u.name }));
-
-      setPeople(others.sort((a, b) => a.name.localeCompare(b.name)));
+        .map((u: any) => ({
+          user_id: u.user_id,
+          name: u.name,
+          avatar_url: u.avatar_url,
+          avatar_key: u.avatar_key,
+        }));
+      setPeople(others.sort((a: any, b: any) => a.name.localeCompare(b.name)));
     } catch (err) {
-      console.error("Network/Catch Error:", err);
       Alert.alert("Network Error", "Could not connect to the server.");
       setPeople([]);
     } finally {
@@ -219,22 +244,51 @@ export default function ChatsScreen() {
 
   const renderChat = ({ item }: { item: Chat }) => {
     const unread = item.unread > 0;
+    const gIdx = storyIndexByUser.get(Number(item.other.id));
+    const hasStory = gIdx !== undefined;
+    const unseen =
+      hasStory &&
+      !storyGroups[gIdx!].is_me &&
+      storyGroups[gIdx!].stories.some((x: any) => !x.seen);
+    const ringColor = !hasStory
+      ? "transparent"
+      : unseen
+        ? "#10B981"
+        : "#94A3B8";
+
     return (
       <TouchableOpacity
         style={[styles.row, { borderBottomColor: c.border }]}
         activeOpacity={0.7}
         onPress={() => openChat(item.team_id, item.other.name)}
       >
-        <View
-          style={[
-            styles.avatar,
-            { backgroundColor: avatarColor(item.other.id) },
-          ]}
+        <TouchableOpacity
+          activeOpacity={0.8}
+          disabled={!hasStory}
+          onPress={() => {
+            setViewerStart(gIdx!);
+            setViewerOpen(true);
+          }}
+          style={{ marginRight: 12 }}
         >
-          <Text style={styles.avatarText}>
-            {item.other.name?.charAt(0)?.toUpperCase() || "?"}
-          </Text>
-        </View>
+          <View
+            style={{
+              padding: 1.5,
+              borderRadius: 40,
+              borderWidth: 2.5,
+              borderColor: ringColor,
+            }}
+          >
+            <Avatar
+              uri={item.other.avatar_url}
+              cacheKey={item.other.avatar_key}
+              letter={item.other.name?.charAt(0)?.toUpperCase() || "?"}
+              size={50}
+              bg={avatarColor(item.other.id)}
+              fontSize={20}
+            />
+          </View>
+        </TouchableOpacity>
 
         <View style={{ flex: 1, minWidth: 0 }}>
           <View style={styles.topLine}>
@@ -320,6 +374,7 @@ export default function ChatsScreen() {
               onRefresh={() => {
                 setRefreshing(true);
                 fetchChats();
+                loadStories();
               }}
               tintColor={ACCENT}
             />
@@ -342,7 +397,6 @@ export default function ChatsScreen() {
         />
       )}
 
-      {/* New chat button */}
       <TouchableOpacity
         style={styles.fab}
         onPress={openPicker}
@@ -355,7 +409,6 @@ export default function ChatsScreen() {
         />
       </TouchableOpacity>
 
-      {/* New chat picker */}
       <Modal
         visible={pickerOpen}
         animationType="slide"
@@ -418,17 +471,17 @@ export default function ChatsScreen() {
                   style={[styles.row, { borderBottomColor: c.border }]}
                   onPress={() => startDM(item)}
                 >
-                  <View
-                    style={[
-                      styles.avatar,
-                      { backgroundColor: avatarColor(item.user_id) },
-                    ]}
+                  <Avatar
+                    uri={item.avatar_url}
+                    cacheKey={item.avatar_key}
+                    letter={item.name.charAt(0).toUpperCase()}
+                    size={50}
+                    bg={avatarColor(item.user_id)}
+                    fontSize={20}
+                  />
+                  <Text
+                    style={[styles.name, { color: c.text, marginLeft: 12 }]}
                   >
-                    <Text style={styles.avatarText}>
-                      {item.name.charAt(0).toUpperCase()}
-                    </Text>
-                  </View>
-                  <Text style={[styles.name, { color: c.text }]}>
                     {item.name}
                   </Text>
                 </TouchableOpacity>
@@ -437,6 +490,14 @@ export default function ChatsScreen() {
           )}
         </View>
       </Modal>
+
+      <StoryViewer
+        visible={viewerOpen}
+        groups={storyGroups}
+        startGroup={viewerStart}
+        onClose={() => setViewerOpen(false)}
+        onChanged={loadStories}
+      />
     </View>
   );
 }
@@ -475,14 +536,6 @@ const styles = StyleSheet.create({
     gap: 12,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
-  avatar: {
-    width: 50,
-    height: 50,
-    borderRadius: 25,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  avatarText: { color: "#fff", fontSize: 20, fontWeight: "800" },
   topLine: {
     flexDirection: "row",
     alignItems: "center",

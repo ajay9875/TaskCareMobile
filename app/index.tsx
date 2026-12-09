@@ -632,7 +632,7 @@ export default function LandingScreen() {
         >
           <View style={styles.cardHeader}>
             <Ionicons
-              name="battery"
+              name="battery-charging"
               size={ms(24)}
               color="#4ecca3"
               style={styles.cardIcon}
@@ -1104,7 +1104,7 @@ function createStyles(
       width: "100%",
       backgroundColor: "#ffffff",
       borderRadius: s(14),
-      paddingVertical: vs(10),
+      paddingVertical: vs(8),
       paddingHorizontal: s(16),
       marginBottom: vs(14),
       borderWidth: 1,
@@ -1158,8 +1158,8 @@ function createStyles(
       paddingVertical: vs(8),
       paddingHorizontal: s(18),
       borderRadius: s(30),
-      marginTop: vs(15),
-      marginBottom: 0,
+      marginTop: vs(16),
+      marginBottom: vs(0),
       alignSelf: "center",
       gap: s(10),
     },

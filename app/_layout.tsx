@@ -6,10 +6,14 @@ import * as Linking from "expo-linking";
 import { Stack, usePathname, useRouter } from "expo-router";
 import * as ExpoSplashScreen from "expo-splash-screen";
 import * as Updates from "expo-updates";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import Avatar from "../components/Avatar";
+import StoryViewer from "../components/StoryViewer"; // Added
 import { ThemeProvider, useTheme } from "../context/ThemeContext";
 import { authAlerts } from "../utils/authAlerts";
 import { getActiveChatTeam } from "../utils/chatPresence";
+import { pickAndUpload } from "../utils/imageUpload";
+import { storyEvents } from "../utils/storyEvents";
 
 import {
   ActivityIndicator,
@@ -80,7 +84,6 @@ function MainLayout() {
   const { user, isLoggedIn, isAdmin, setUser, checkSession, clearSession } =
     useAuth();
 
-  // ✅ Theming
   const { theme, toggleTheme } = useTheme();
   const isDark = theme === "dark";
 
@@ -98,31 +101,181 @@ function MainLayout() {
 
   isReadyRef.current = isAppReady;
 
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
+  const [avatarKey, setAvatarKey] = useState<string | null>(null);
+  const [avatarBusy, setAvatarBusy] = useState<null | "uploading" | "removing">(
+    null,
+  );
+  const [storyBusy, setStoryBusy] = useState(false);
+  const [isDeletingStory, setIsDeletingStory] = useState(false);
+  const [showAvatarActionSheet, setShowAvatarActionSheet] = useState(false);
+  const [showPhotoDialog, setShowPhotoDialog] = useState(false);
+
+  // Story state
+  const [myStoryGroup, setMyStoryGroup] = useState<any>(null);
+  const [viewerOpen, setViewerOpen] = useState(false);
+
+  const lastAvatarFetchRef = useRef(0);
+
+  const fetchAvatar = useCallback(async (force = false) => {
+    const now = Date.now();
+    if (!force && now - lastAvatarFetchRef.current < 30_000) return;
+    lastAvatarFetchRef.current = now;
+    try {
+      const res = await fetch(`${API_BASE}/profile/avatar`, {
+        credentials: "include",
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      setAvatarUrl(data.avatar_url ?? null);
+      setAvatarKey(data.avatar_key ?? null);
+    } catch {}
+  }, []);
+
+  const fetchMyStories = useCallback(async () => {
+    if (!isLoggedIn) return;
+    try {
+      const res = await fetch(`${API_BASE}/stories`, {
+        credentials: "include",
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data.status === "success") {
+        const myGroup = data.groups?.find(
+          (g: any) => Number(g.user_id) === Number(user?.id),
+        );
+        setMyStoryGroup(myGroup || null);
+      }
+    } catch {}
+  }, [isLoggedIn, user?.id]);
+
+  useEffect(() => {
+    if (isLoggedIn) {
+      fetchAvatar(true);
+      fetchMyStories();
+    } else {
+      setAvatarUrl(null);
+      setAvatarKey(null);
+      setMyStoryGroup(null);
+    }
+  }, [isLoggedIn, user?.id, fetchAvatar, fetchMyStories]);
+
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", (s) => {
+      if (s === "active" && isLoggedIn) {
+        fetchAvatar();
+        fetchMyStories();
+      }
+    });
+    return () => sub.remove();
+  }, [isLoggedIn, fetchAvatar, fetchMyStories]);
+
+  const uploadAvatar = async () => {
+    if (avatarBusy) return;
+    setAvatarBusy("uploading");
+    const r = await pickAndUpload({ path: "/profile/avatar", square: true });
+    setAvatarBusy(null);
+
+    if (r.canceled) return;
+    if (!r.ok) {
+      Alert.alert("Couldn't update photo", r.error || "Please try again.");
+      return;
+    }
+    setAvatarUrl(r.data.avatar_url ?? null);
+    setAvatarKey(r.data.avatar_key ?? null);
+  };
+
+  const uploadStory = async () => {
+    if (storyBusy) return;
+    setStoryBusy(true);
+    const r = await pickAndUpload({ path: "/stories" });
+    setStoryBusy(false);
+
+    if (r.canceled) return;
+    if (!r.ok) {
+      Alert.alert("Couldn't add story", r.error || "Please try again.");
+      return;
+    }
+    storyEvents.emit();
+    fetchMyStories();
+    Alert.alert("Story added", "Your story is live for 24 hours.");
+  };
+
+  const removeAvatar = async () => {
+    if (avatarBusy) return;
+    setAvatarBusy("removing");
+    try {
+      const res = await fetch(`${API_BASE}/profile/avatar`, {
+        method: "DELETE",
+        credentials: "include",
+      });
+      if (res.status === 401) {
+        checkSession();
+        return;
+      }
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        Alert.alert("Couldn't remove photo", data.error || "Please try again.");
+        return;
+      }
+      setAvatarUrl(null);
+      setAvatarKey(null);
+    } catch {
+      Alert.alert("Couldn't remove photo", "Check your internet connection.");
+    } finally {
+      setAvatarBusy(null);
+    }
+  };
+
+  const deleteStory = async () => {
+    if (!myStoryGroup || !myStoryGroup.stories?.length) return;
+    setIsDeletingStory(true);
+
+    try {
+      // We don't call the API here because StoryViewer already did it.
+      // We just update the UI state to reflect the deletion.
+
+      setMyStoryGroup(null);
+      storyEvents.emit();
+      Alert.alert("Success", "Story deleted successfully");
+    } catch (e) {
+      Alert.alert("Error", "Could not delete story. Please try again.");
+    } finally {
+      setIsDeletingStory(false);
+    }
+  };
+
+  const onAvatarPress = () => {
+    if (avatarBusy || isDeletingStory) return;
+
+    // If user has a story, show the choice dialog
+    if (myStoryGroup && myStoryGroup.stories?.length > 0) {
+      setShowAvatarActionSheet(true);
+      return;
+    }
+
+    // If no story, show the custom photo dialog directly
+    setShowPhotoDialog(true);
+  };
   const lastHandledNotifIdRef = useRef<string | null>(null);
 
   const openFromNotification = (data: any, notificationId?: string) => {
     if (!data) return;
-
-    if (notificationId && lastHandledNotifIdRef.current === notificationId) {
+    if (notificationId && lastHandledNotifIdRef.current === notificationId)
       return;
-    }
-    if (notificationId) {
-      lastHandledNotifIdRef.current = notificationId;
-    }
+    if (notificationId) lastHandledNotifIdRef.current = notificationId;
 
     if (data.screen === "steps") {
       routerRef.current.push("/steps");
     } else if (data.screen === "team-chat" && data.team_id) {
       const teamIdNum = Number(data.team_id);
       if (!Number.isSafeInteger(teamIdNum) || teamIdNum <= 0) return;
-
       routerRef.current.push({
         pathname: "/teams/chat/[id]",
         params: {
           idx: String(teamIdNum),
           id: String(teamIdNum),
           name: String(data.name || ""),
-          // 🚨 ADD THIS LINE: Pass the DM flag so the chat knows it's a DM
           dm: data.dm ? "1" : "0",
         },
       });
@@ -201,13 +354,9 @@ function MainLayout() {
             await Updates.reloadAsync();
             return;
           }
-        } catch (e) {
-          console.log("OTA Update check failed:", e);
-        }
+        } catch (e) {}
       }
-    } catch (e) {
-      console.log("AsyncStorage OTA guard failed:", e);
-    }
+    } catch (e) {}
 
     setIsAppReady(true);
 
@@ -228,16 +377,13 @@ function MainLayout() {
   const confirmLogout = async () => {
     authAlerts.suppressAccessDenied();
     setShowLogoutConfirm(false);
-    setShowLogoutConfirm(false);
     setLoggingOut(true);
-
     const startTime = Date.now();
 
     try {
       try {
         await stopStepTracker();
       } catch (e) {}
-
       try {
         const controller = new AbortController();
         const timeoutId = setTimeout(() => controller.abort(), 8000);
@@ -248,7 +394,6 @@ function MainLayout() {
         });
         clearTimeout(timeoutId);
       } catch (e) {}
-
       try {
         await AsyncStorage.multiRemove([
           "@taskcare360_cached_target",
@@ -257,13 +402,11 @@ function MainLayout() {
           "@taskcare360_just_reloaded",
         ]);
       } catch (e) {}
-
       clearSession();
       await checkSession();
     } finally {
       const elapsedTime = Date.now() - startTime;
       const remainingTime = Math.max(0, 2000 - elapsedTime);
-
       setTimeout(() => {
         setLoggingOut(false);
         router.replace("/login?loggedOut=true");
@@ -335,7 +478,6 @@ function MainLayout() {
         <Stack
           initialRouteName="index"
           screenOptions={{
-            // Inside app/_layout.tsx -> <Stack screenOptions={{ header: () => ( ... ) }}>
             header: () => (
               <View
                 style={[
@@ -362,7 +504,6 @@ function MainLayout() {
                   </Text>
                 </TouchableOpacity>
 
-                {/* ✅ RIGHT SIDE: Theme Toggle + Profile */}
                 <View
                   style={{
                     flexDirection: "row",
@@ -370,7 +511,6 @@ function MainLayout() {
                     gap: 12,
                   }}
                 >
-                  {/* ✅ Theme Toggle Button */}
                   <TouchableOpacity
                     onPress={toggleTheme}
                     style={{ padding: 4 }}
@@ -382,7 +522,6 @@ function MainLayout() {
                     />
                   </TouchableOpacity>
 
-                  {/* Profile Avatar */}
                   <TouchableOpacity
                     style={styles.headerRight}
                     onPress={() => {
@@ -391,11 +530,17 @@ function MainLayout() {
                     }}
                   >
                     {isLoggedIn ? (
-                      <View style={styles.headerAvatar}>
-                        <Text style={styles.headerAvatarText}>
-                          {avatarLetter}
-                        </Text>
-                      </View>
+                      <Avatar
+                        uri={avatarUrl}
+                        cacheKey={avatarKey}
+                        letter={avatarLetter}
+                        size={32}
+                        bg="#4F46E5"
+                        fontSize={15}
+                        borderWidth={2}
+                        borderColor="#E2E8F0"
+                        onImageError={() => fetchAvatar()}
+                      />
                     ) : (
                       <Ionicons
                         name="person-circle-outline"
@@ -426,6 +571,7 @@ function MainLayout() {
           <Stack.Screen name="teams/member/[idx]" />
           <Stack.Screen name="teams/chat/[id]" />
           <Stack.Screen name="reels" />
+          <Stack.Screen name="chats/index" />
         </Stack>
 
         <View
@@ -437,8 +583,12 @@ function MainLayout() {
           <NavItem icon="home" label="Home" path="/" isDark={isDark} />
           <NavItem icon="people" label="Teams" path="/teams" isDark={isDark} />
           <NavItem icon="walk" label="Steps" path="/steps" isDark={isDark} />
-          <NavItem icon="play-circle" label="Reels" path="/reels" isDark={isDark} />
-
+          <NavItem
+            icon="play-circle"
+            label="Reels"
+            path="/reels"
+            isDark={isDark}
+          />
           <NavItem
             icon="list"
             label="Tasks"
@@ -448,12 +598,15 @@ function MainLayout() {
         </View>
       </View>
 
-      {/* ✅ GLOBAL PROFILE / GUEST DIALOG MODAL */}
+      {/* ✅ PROFILE DIALOG MODAL */}
       <Modal visible={isHeaderModalVisible} animationType="slide" transparent>
         <TouchableOpacity
           style={styles.modalOverlay}
           activeOpacity={1}
-          onPress={() => setHeaderModalVisible(false)}
+          onPress={() => {
+            if (avatarBusy || storyBusy || isDeletingStory) return;
+            setHeaderModalVisible(false);
+          }}
         >
           <View
             style={[styles.dialogBox, isDark && { backgroundColor: "#1E293B" }]}
@@ -461,9 +614,72 @@ function MainLayout() {
             {isLoggedIn ? (
               <>
                 <View style={styles.profileHeader}>
-                  <View style={styles.profileAvatarLarge}>
-                    <Text style={styles.avatarTextLarge}>{avatarLetter}</Text>
-                  </View>
+                  <TouchableOpacity
+                    activeOpacity={0.8}
+                    onPress={onAvatarPress}
+                    disabled={!!avatarBusy || isDeletingStory}
+                  >
+                    <View
+                      style={{
+                        padding: 2,
+                        borderRadius: 40,
+                        borderWidth: 2.5,
+                        borderColor: myStoryGroup ? "#10B981" : "transparent",
+                      }}
+                    >
+                      <Avatar
+                        uri={avatarUrl}
+                        cacheKey={avatarKey}
+                        letter={avatarLetter}
+                        size={72}
+                        bg="#6200EE"
+                        fontSize={28}
+                        onImageError={() => fetchAvatar()}
+                      />
+                    </View>
+
+                    {!!avatarBusy && (
+                      <View style={styles.avatarBusyOverlay}>
+                        <ActivityIndicator color="#fff" />
+                      </View>
+                    )}
+                    {!avatarBusy && !isDeletingStory && (
+                      <View style={styles.cameraBadge}>
+                        <Ionicons name="camera" size={13} color="#fff" />
+                      </View>
+                    )}
+                  </TouchableOpacity>
+
+                  {!!avatarBusy && (
+                    <View style={styles.busyRow}>
+                      <ActivityIndicator size="small" color="#6200EE" />
+                      <Text
+                        style={[
+                          styles.busyText,
+                          isDark && { color: "#94A3B8" },
+                        ]}
+                      >
+                        {avatarBusy === "uploading"
+                          ? "Uploading picture..."
+                          : "Removing picture..."}
+                      </Text>
+                    </View>
+                  )}
+
+                  {isDeletingStory && (
+                    <View style={styles.busyRow}>
+                      <ActivityIndicator size="small" color="#DC2626" />
+                      <Text
+                        style={[
+                          styles.busyText,
+                          isDark && { color: "#FCA5A5" },
+                        ]}
+                      >
+                        Deleting story...
+                      </Text>
+                    </View>
+                  )}
+
                   <Text
                     style={[styles.profileName, isDark && { color: "#fff" }]}
                   >
@@ -478,13 +694,13 @@ function MainLayout() {
                     {user?.email}
                   </Text>
                 </View>
+
                 <View
                   style={[
                     styles.menuContainer,
                     isDark && { backgroundColor: "#0F172A" },
                   ]}
                 >
-                  {/* ✅ DARK MODE TOGGLE */}
                   <TouchableOpacity
                     style={styles.menuItem}
                     onPress={toggleTheme}
@@ -511,6 +727,32 @@ function MainLayout() {
 
                   <TouchableOpacity
                     style={styles.menuItem}
+                    onPress={uploadStory}
+                    disabled={storyBusy || isDeletingStory}
+                  >
+                    {storyBusy ? (
+                      <ActivityIndicator
+                        size="small"
+                        color="#DB2777"
+                        style={{ marginRight: 14, width: 22 }}
+                      />
+                    ) : (
+                      <MaterialCommunityIcons
+                        name="image-plus"
+                        size={22}
+                        color="#DB2777"
+                        style={{ marginRight: 14 }}
+                      />
+                    )}
+                    <Text
+                      style={[styles.menuText, isDark && { color: "#E2E8F0" }]}
+                    >
+                      {storyBusy ? "Adding story..." : "Add Story"}
+                    </Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    style={styles.menuItem}
                     onPress={() => {
                       setEditName(user?.name || "");
                       setEditEmail(user?.email || "");
@@ -529,6 +771,7 @@ function MainLayout() {
                       Edit Profile
                     </Text>
                   </TouchableOpacity>
+
                   <TouchableOpacity
                     style={styles.menuItem}
                     onPress={() => {
@@ -593,12 +836,13 @@ function MainLayout() {
                       Reset Password
                     </Text>
                   </TouchableOpacity>
+
                   <TouchableOpacity
                     style={styles.menuItem}
                     onPress={() => {
                       setHeaderModalVisible(false);
                       Linking.openURL(
-                        "mailto:info.fitwisely@gmail.com?subject=Support%20Request&body=Hi%20FitWisely%20Team,%0A%0AI%20need%20help%20with...",
+                        "mailto:info.fitwisely@gmail.com?subject=Support%20Request",
                       );
                     }}
                   >
@@ -647,7 +891,6 @@ function MainLayout() {
                       style={{ marginRight: 14 }}
                     />
                     <Text style={styles.menuTextLogout}>Sign Out</Text>
-
                   </TouchableOpacity>
                 </View>
               </>
@@ -690,11 +933,195 @@ function MainLayout() {
                 </TouchableOpacity>
               </>
             )}
-
             <Text style={[styles.versionText, isDark && { color: "#64748B" }]}>
               Version {APP_VERSION}
             </Text>
+          </View>
+        </TouchableOpacity>
+      </Modal>
 
+      {/* Story Viewer Component */}
+      {/* Story Viewer Component */}
+      <StoryViewer
+        visible={viewerOpen}
+        groups={myStoryGroup ? [myStoryGroup] : []}
+        startGroup={0}
+        onClose={() => setViewerOpen(false)}
+        onChanged={() => {
+          // This function runs when the story changes (e.g., gets deleted)
+          if (myStoryGroup) {
+            deleteStory(); // Calls the loading & success logic!
+          } else {
+            fetchMyStories();
+          }
+        }}
+      />
+
+      {/* ✅ PROFESSIONAL PROFILE PHOTO DIALOG */}
+      <Modal
+        visible={showPhotoDialog}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowPhotoDialog(false)}
+      >
+        <TouchableOpacity
+          style={styles.modalOverlay}
+          activeOpacity={1}
+          onPress={() => setShowPhotoDialog(false)}
+        >
+          <View
+            style={[
+              styles.dialogBox,
+              isDark && { backgroundColor: "#1E293B" },
+              { paddingBottom: 20 },
+            ]}
+          >
+            <View
+              style={{
+                width: 60,
+                height: 60,
+                borderRadius: 30,
+                backgroundColor: isDark ? "#312E81" : "#EEF2FF",
+                alignItems: "center",
+                justifyContent: "center",
+                marginBottom: 12,
+              }}
+            >
+              <Ionicons
+                name="camera"
+                size={30}
+                color={isDark ? "#A5B4FC" : "#4F46E5"}
+              />
+            </View>
+
+            <Text style={[styles.dialogTitle, isDark && { color: "#fff" }]}>
+              Profile Photo
+            </Text>
+            <Text style={[styles.dialogSub, isDark && { color: "#94A3B8" }]}>
+              Choose a clear photo. JPG or PNG, up to 5 MB.
+            </Text>
+
+            {/* Choose Photo Button */}
+            <TouchableOpacity
+              style={styles.dialogPrimaryBtn}
+              onPress={() => {
+                setShowPhotoDialog(false);
+                uploadAvatar();
+              }}
+            >
+              <Text style={styles.btnText}>Choose Photo</Text>
+            </TouchableOpacity>
+
+            {/* Remove Photo Button (Only shows if an avatar exists) */}
+            {avatarUrl && (
+              <TouchableOpacity
+                style={[
+                  styles.dialogSecondaryBtn,
+                  {
+                    backgroundColor: isDark ? "#450A0A" : "#FEE2E2",
+                    marginTop: 10,
+                  },
+                ]}
+                onPress={() => {
+                  setShowPhotoDialog(false);
+                  removeAvatar();
+                }}
+              >
+                <Text
+                  style={[
+                    styles.btnText,
+                    { color: isDark ? "#FCA5A5" : "#DC2626" },
+                  ]}
+                >
+                  Remove Photo
+                </Text>
+              </TouchableOpacity>
+            )}
+
+            {/* Cancel Button */}
+            <TouchableOpacity
+              style={[styles.dialogLinkBtn, { marginTop: 16 }]}
+              onPress={() => setShowPhotoDialog(false)}
+            >
+              <Text
+                style={[
+                  styles.dialogLinkText,
+                  { color: isDark ? "#94A3B8" : "#64748B" },
+                ]}
+              >
+                Cancel
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </TouchableOpacity>
+      </Modal>
+
+      {/* ✅ NEW: Action Dialog to choose between Story and Photo */}
+      <Modal
+        visible={showAvatarActionSheet}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowAvatarActionSheet(false)}
+      >
+        <TouchableOpacity
+          style={styles.modalOverlay}
+          activeOpacity={1}
+          onPress={() => setShowAvatarActionSheet(false)}
+        >
+          <View
+            style={[styles.dialogBox, isDark && { backgroundColor: "#1E293B" }]}
+          >
+            <Text style={[styles.dialogTitle, isDark && { color: "#fff" }]}>
+              Choose Action
+            </Text>
+            <Text
+              style={[
+                styles.dialogSub,
+                isDark && { color: "#94A3B8" },
+                { marginBottom: 20 },
+              ]}
+            >
+              What would you like to do with your profile?
+            </Text>
+
+            <TouchableOpacity
+              style={styles.dialogPrimaryBtn}
+              onPress={() => {
+                setShowAvatarActionSheet(false);
+                setViewerOpen(true); // Opens StoryViewer
+              }}
+            >
+              <Ionicons
+                name="play-circle-outline"
+                size={20}
+                color="#fff"
+                style={{ marginRight: 8 }}
+              />
+              <Text style={styles.btnText}>View My Story</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.dialogSecondaryBtn}
+              onPress={() => {
+                setShowAvatarActionSheet(false);
+                setShowPhotoDialog(true); // 👈 Open the custom photo dialog
+              }}
+            >
+              <Ionicons
+                name="camera-outline"
+                size={20}
+                color="#fff"
+                style={{ marginRight: 8 }}
+              />
+              <Text style={styles.btnText}>Change Profile Photo</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.dialogLinkBtn}
+              onPress={() => setShowAvatarActionSheet(false)}
+            >
+              <Text style={styles.dialogLinkText}>Cancel</Text>
+            </TouchableOpacity>
           </View>
         </TouchableOpacity>
       </Modal>
@@ -725,19 +1152,15 @@ function MainLayout() {
                 color={isDark ? "#FCD34D" : "#D97706"}
               />
             </View>
-
             <Text style={[styles.logoutTitle, isDark && { color: "#fff" }]}>
               Before You Sign Out
             </Text>
-
             <Text
               style={[styles.logoutSubtitle, isDark && { color: "#94A3B8" }]}
             >
               Please review these important steps to protect your fitness
               progress.
             </Text>
-
-            {/* Step 1 */}
             <View
               style={[
                 styles.logoutStepRow,
@@ -759,7 +1182,6 @@ function MainLayout() {
                   1
                 </Text>
               </View>
-
               <View style={styles.logoutStepContent}>
                 <Text
                   style={[
@@ -781,8 +1203,6 @@ function MainLayout() {
                 </Text>
               </View>
             </View>
-
-            {/* Step 2 */}
             <View
               style={[
                 styles.logoutStepRow,
@@ -804,7 +1224,6 @@ function MainLayout() {
                   2
                 </Text>
               </View>
-
               <View style={styles.logoutStepContent}>
                 <Text
                   style={[
@@ -824,8 +1243,6 @@ function MainLayout() {
                 </Text>
               </View>
             </View>
-
-            {/* Step 3 */}
             <View
               style={[
                 styles.logoutStepRow,
@@ -848,7 +1265,6 @@ function MainLayout() {
                   3
                 </Text>
               </View>
-
               <View style={styles.logoutStepContent}>
                 <Text
                   style={[
@@ -869,8 +1285,6 @@ function MainLayout() {
                 </Text>
               </View>
             </View>
-
-            {/* Warning */}
             <View
               style={[
                 styles.logoutWarning,
@@ -885,7 +1299,6 @@ function MainLayout() {
                 size={19}
                 color={isDark ? "#FCD34D" : "#B45309"}
               />
-
               <Text
                 style={[
                   styles.logoutWarningText,
@@ -895,8 +1308,6 @@ function MainLayout() {
                 Make sure your steps are synced before continuing.
               </Text>
             </View>
-
-            {/* Buttons */}
             <View style={styles.logoutActions}>
               <TouchableOpacity
                 style={[
@@ -914,7 +1325,6 @@ function MainLayout() {
                   Stay Logged In
                 </Text>
               </TouchableOpacity>
-
               <TouchableOpacity
                 style={styles.logoutConfirmButton}
                 onPress={confirmLogout}
@@ -925,7 +1335,6 @@ function MainLayout() {
                   color="#FFFFFF"
                   style={{ marginRight: 7 }}
                 />
-
                 <Text style={styles.logoutConfirmText}>Sign Out</Text>
               </TouchableOpacity>
             </View>
@@ -1026,7 +1435,6 @@ function MainLayout() {
               isDark && { backgroundColor: "#1E293B" },
             ]}
           >
-            {/* Header */}
             <View style={styles.promoHeader}>
               <View
                 style={[
@@ -1049,8 +1457,6 @@ function MainLayout() {
                 Master your money with effortless precision
               </Text>
             </View>
-
-            {/* Feature list */}
             <View
               style={[
                 styles.promoFeatures,
@@ -1082,7 +1488,6 @@ function MainLayout() {
                   </Text>
                 </View>
               </View>
-
               <View style={styles.promoFeatureRow}>
                 <MaterialCommunityIcons
                   name="target"
@@ -1108,7 +1513,6 @@ function MainLayout() {
                   </Text>
                 </View>
               </View>
-
               <View style={styles.promoFeatureRow}>
                 <MaterialCommunityIcons
                   name="credit-card-outline"
@@ -1134,7 +1538,6 @@ function MainLayout() {
                   </Text>
                 </View>
               </View>
-
               <View style={styles.promoFeatureRow}>
                 <MaterialCommunityIcons
                   name="file-chart-outline"
@@ -1160,7 +1563,6 @@ function MainLayout() {
                   </Text>
                 </View>
               </View>
-
               <View style={styles.promoFeatureRow}>
                 <MaterialCommunityIcons
                   name="shield-lock-outline"
@@ -1187,8 +1589,6 @@ function MainLayout() {
                 </View>
               </View>
             </View>
-
-            {/* Notice */}
             <View style={styles.promoNotice}>
               <MaterialCommunityIcons
                 name="information-outline"
@@ -1201,8 +1601,6 @@ function MainLayout() {
                 Opens Budget Wisely in your browser
               </Text>
             </View>
-
-            {/* Actions */}
             <View style={styles.promoActions}>
               <TouchableOpacity
                 style={[
@@ -1240,7 +1638,6 @@ function MainLayout() {
         </View>
       </Modal>
 
-      {/* ✅ REUSABLE GUEST DIALOG */}
       <AuthDialog
         visible={isGuestDialogVisible}
         onClose={() => setGuestDialogVisible(false)}
@@ -1250,17 +1647,14 @@ function MainLayout() {
   );
 }
 
-// ✅ Added isDark to NavItem
 const NavItem = ({ icon, label, path, onPress, isDark }: any) => {
   const router = useRouter();
   const pathname = usePathname();
 
-  // "/" matches only exactly; others also match sub-routes (e.g. /teams/chat/5 highlights Teams)
   const active =
     path === "/"
       ? pathname === "/"
       : pathname === path || pathname.startsWith(path + "/");
-
   const activeBg = isDark ? "#444444" : "#EEF2FF";
   const activeColor = isDark ? "#A5B4FC" : "#4F46E5";
   const inactiveColor = isDark ? "#94A3B8" : "#555";
@@ -1282,7 +1676,9 @@ const NavItem = ({ icon, label, path, onPress, isDark }: any) => {
         size={22}
         color={color}
       />
-      <Text style={[styles.navLabel, { color }, active && { fontWeight: "700" }]}>
+      <Text
+        style={[styles.navLabel, { color }, active && { fontWeight: "700" }]}
+      >
         {label}
       </Text>
     </TouchableOpacity>
@@ -1300,6 +1696,41 @@ export default function Layout() {
 }
 
 const styles = StyleSheet.create({
+  avatarBusyOverlay: {
+    position: "absolute",
+    top: 2,
+    left: 2,
+    right: 2,
+    bottom: 2,
+    borderRadius: 36,
+    backgroundColor: "rgba(0,0,0,0.5)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  cameraBadge: {
+    position: "absolute",
+    right: -2,
+    bottom: -2,
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: "#4ecca3",
+    borderWidth: 2,
+    borderColor: "#fff",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  busyRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginTop: 8,
+  },
+  busyText: {
+    fontSize: 12,
+    fontWeight: "600",
+    color: "#64748B",
+  },
   versionText: {
     marginTop: 14,
     fontSize: 14,
@@ -1458,27 +1889,16 @@ const styles = StyleSheet.create({
     letterSpacing: -0.5,
     marginLeft: 8,
   },
-  HeaderRight: { padding: 4 },
-  headerAvatar: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: "#4F46E5",
-    justifyContent: "center",
+  headerRight: { padding: 4 },
+  footer: {
+    flexDirection: "row",
+    height: 70,
+    backgroundColor: "#fff",
+    borderTopWidth: 1,
+    borderTopColor: "#eee",
     alignItems: "center",
-    borderWidth: 2,
-    borderColor: "#E2E8F0",
-  },
-  headerAvatarText: { color: "#fff", fontSize: 15, fontWeight: "bold" },
- footer: {
-  flexDirection: "row",
-  height: 70,
-  backgroundColor: "#fff",
-  borderTopWidth: 1,
-  borderTopColor: "#eee",
-  alignItems: "center",
-  paddingHorizontal: 4,
-  paddingBottom: 5,
+    paddingHorizontal: 4,
+    paddingBottom: 5,
   },
   navItem: {
     flex: 1,
@@ -1536,16 +1956,6 @@ const styles = StyleSheet.create({
   dialogLinkText: { fontSize: 14, fontWeight: "600", color: "#e74c3c" },
   btnText: { color: "#fff", fontWeight: "bold", fontSize: 15 },
   profileHeader: { alignItems: "center", marginBottom: 20 },
-  profileAvatarLarge: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
-    backgroundColor: "#6200EE",
-    justifyContent: "center",
-    alignItems: "center",
-    marginBottom: 10,
-  },
-  avatarTextLarge: { color: "#FFFFFF", fontSize: 26, fontWeight: "700" },
   profileName: { fontSize: 18, fontWeight: "700", color: "#0F172A" },
   profileSubtitle: { fontSize: 13, color: "#64748B", marginTop: 2 },
   menuContainer: {

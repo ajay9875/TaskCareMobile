@@ -1,7 +1,8 @@
 // app/teams/index.tsx
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
-import { useLocalSearchParams, useRouter } from "expo-router";
-import { useEffect, useMemo, useState } from "react";
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import StoryViewer from "../../components/StoryViewer";
 import {
   ActivityIndicator,
   Alert,
@@ -20,6 +21,7 @@ import {
 import { useAuth } from "../../context/AuthContext";
 import { useTheme } from "../../context/ThemeContext";
 import { useResponsive } from "../../hooks/useResponsive";
+import Avatar from "../../components/Avatar";
 
 const API_BASE = process.env.EXPO_PUBLIC_BASE_API;
 const MAX_TEAMS = 10;
@@ -180,6 +182,35 @@ export default function MyTeamScreen() {
   useEffect(() => {
     fetchTeams();
   }, []);
+
+  const [storyGroups, setStoryGroups] = useState<any[]>([]);
+const [viewerOpen, setViewerOpen] = useState(false);
+const [viewerStart, setViewerStart] = useState(0);
+
+const loadStories = useCallback(async () => {
+  try {
+    const res = await fetch(`${API_BASE}/stories`, { credentials: "include" });
+    if (!res.ok) return;
+    const data = await res.json();
+    if (data.status === "success") {
+      setStoryGroups((data.groups ?? []).filter((g: any) => g.stories?.length));
+    }
+  } catch {
+    /* rings just won't show */
+  }
+}, []);
+
+useFocusEffect(
+  useCallback(() => {
+    loadStories();
+  }, [loadStories]),
+);
+
+const storyIndexByUser = useMemo(() => {
+  const m = new Map<number, number>();
+  storyGroups.forEach((g, i) => m.set(Number(g.user_id), i));
+  return m;
+}, [storyGroups]);
 
   const activeTeam = useMemo(() => {
     return teams.find((t) => t.id === selectedTeamId) || null;
@@ -1231,6 +1262,14 @@ export default function MyTeamScreen() {
               const badge = rank > 0 ? rankBadge(rank, isDark) : null;
               const isAdmin = isTeamAdmin(item);
 
+              const gIdx = storyIndexByUser.get(Number(item.user_id));
+              const hasStory = gIdx !== undefined;
+              const unseen =
+                hasStory &&
+                !storyGroups[gIdx!].is_me &&
+                storyGroups[gIdx!].stories.some((x: any) => !x.seen);
+              const ringColor = !hasStory ? "transparent" : unseen ? "#10B981" : "#94A3B8";
+
               const showCrown = activeTeam.is_admin && !isMe && !isAdmin;
               const showChat = !isMe;
               const showTrash = activeTeam.is_admin && !isMe && !isAdmin;
@@ -1333,16 +1372,33 @@ const exitBtn = showExit ? (
                       activeOpacity={0.7}
                       onPress={openMemberHistory}
                     >
-                      <View
-                        style={[
-                          styles.avatar,
-                          { backgroundColor: colorForUser(item.user_id) },
-                        ]}
-                      >
-                        <Text style={styles.avatarText}>
-                          {item.name?.charAt(0)?.toUpperCase() || "?"}
-                        </Text>
-                      </View>
+                  <TouchableOpacity
+                    activeOpacity={0.8}
+                    disabled={!hasStory}
+                    onPress={() => {
+                      setViewerStart(gIdx!);
+                      setViewerOpen(true);
+                    }}
+                    style={{ marginRight: 8 }}
+                  >
+                    <View
+                      style={{
+                        padding: 1.5,
+                        borderRadius: 40,
+                        borderWidth: 2.5,
+                        borderColor: ringColor,
+                      }}
+                    >
+                      <Avatar
+                        uri={item.avatar_url}
+                        cacheKey={item.avatar_key}
+                        letter={item.name?.charAt(0)?.toUpperCase() || "?"}
+                        size={46}
+                        bg={colorForUser(item.user_id)}
+                        fontSize={20}
+                      />
+                    </View>
+                  </TouchableOpacity>
 
                       <View style={styles.rowText}>
                         <View style={styles.nameRow}>
@@ -1882,6 +1938,13 @@ const exitBtn = showExit ? (
           </View>
         </View>
       </Modal>
+      <StoryViewer
+        visible={viewerOpen}
+        groups={storyGroups}
+        startGroup={viewerStart}
+        onClose={() => setViewerOpen(false)}
+        onChanged={loadStories}
+      />
     </ScrollView>
   );
 }
@@ -1909,7 +1972,7 @@ function createStyles(r: {
       marginTop: 8,
     },
     topLink: {
-      flex: 1,                      // both buttons share the full width equally
+      flex: 1,
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "center",
