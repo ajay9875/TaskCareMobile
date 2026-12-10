@@ -1,5 +1,6 @@
+// components/FestivalBlock.tsx
 import { Image } from "expo-image";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AccessibilityInfo,
   Animated,
@@ -28,15 +29,12 @@ const isBad = (v: string) =>
 
 function parseFestival(data: any): Festival | null {
   if (!data || data.active !== true) return null;
-
   const name = clean(data.name);
   const message = clean(data.message);
   const gif_url = clean(data.gif_url);
-
   if (isBad(name) || isBad(message) || isBad(gif_url)) return null;
   if (!/^https?:\/\//i.test(gif_url)) return null;
   if (gif_url.includes("/None") || gif_url.startsWith("None")) return null;
-
   return { name, message, gif_url };
 }
 
@@ -191,7 +189,11 @@ function MagicParticles({
   );
 }
 
-export default function FestivalBlock() {
+type FestivalBlockProps = {
+  onLoaded?: () => void;
+};
+
+export default function FestivalBlock({ onLoaded }: FestivalBlockProps = {}) {
   const [festival, setFestival] = useState<Festival | null>(null);
   const [imageError, setImageError] = useState(false);
   const [aspect, setAspect] = useState(9 / 16);
@@ -207,8 +209,37 @@ export default function FestivalBlock() {
     [isDark, isSmallScreen, s, vs, ms],
   );
 
+  // ✅ Mount tracking (prevents callbacks into a dead tree)
+  const mountedRef = useRef(true);
   useEffect(() => {
-    if (!API_BASE) return;
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  // ✅ Guarantee onLoaded fires exactly once (whichever settles first:
+  //    fetch success/empty/error, OR image error → we fall back to text card)
+  const loadedNotifiedRef = useRef(false);
+  const notifyLoaded = () => {
+    if (loadedNotifiedRef.current) return;
+    loadedNotifiedRef.current = true;
+    if (mountedRef.current) onLoaded?.();
+  };
+
+  // ✅ Always-fresh fetch: no cache, unique query per request
+  useEffect(() => {
+    let finished = false;
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      notifyLoaded();
+    };
+
+    if (!API_BASE) {
+      finish();
+      return;
+    }
 
     let cancelled = false;
     const controller = new AbortController();
@@ -216,13 +247,22 @@ export default function FestivalBlock() {
 
     (async () => {
       try {
-        const res = await fetch(`${API_BASE}/festival`, {
+        const res = await fetch(`${API_BASE}/festival?t=${Date.now()}`, {
           signal: controller.signal,
+          cache: "no-store",
+          headers: {
+            "Cache-Control": "no-cache, no-store, must-revalidate",
+            Pragma: "no-cache",
+            Expires: "0",
+          },
         });
-        if (!res.ok) return;
+        if (!res.ok) {
+          if (!cancelled && mountedRef.current) setFestival(null);
+          return;
+        }
         const data = await res.json();
         const parsed = parseFestival(data);
-        if (!cancelled) {
+        if (!cancelled && mountedRef.current) {
           setFestival(parsed);
           setImageError(false);
         }
@@ -230,6 +270,7 @@ export default function FestivalBlock() {
         console.log("Festival fetch error:", err);
       } finally {
         clearTimeout(timer);
+        if (!cancelled) finish();
       }
     })();
 
@@ -237,10 +278,23 @@ export default function FestivalBlock() {
       cancelled = true;
       clearTimeout(timer);
       controller.abort();
+      // ❌ do NOT notify on unmount — avoids setState on dead parent
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  if (!festival || imageError) return null;
+  // ✅ If there is no festival at all (server says inactive), notify the
+  // parent so its loader stops, then render nothing.
+  useEffect(() => {
+    // give the fetch a tick to settle; if festival is still null after fetch,
+    // notifyLoaded will already have been called in finish(). This is just
+    // a safety net for the "API_BASE missing" path.
+    if (!API_BASE) notifyLoaded();
+  }, []);
+
+  // 🚨 FIX: on image error, do NOT return null — keep the text card.
+  // Only bail out if we genuinely have no festival payload.
+  if (!festival) return null;
 
   const onTextBoxLayout = (e: LayoutChangeEvent) => {
     const { width, height } = e.nativeEvent.layout;
@@ -251,6 +305,8 @@ export default function FestivalBlock() {
     );
   };
 
+  const showImage = !isSmallScreen && !imageError;
+
   return (
     <View style={[styles.container, isDark && styles.containerDark]}>
       <Text style={[styles.title, isDark && styles.titleDark]}>
@@ -258,24 +314,38 @@ export default function FestivalBlock() {
       </Text>
 
       <View style={styles.row}>
-        {/* 🟢 CONDITION: Only show the image if it is NOT a small screen */}
-        {!isSmallScreen && (
+        {showImage && (
           <View style={[styles.imageContainer, { aspectRatio: aspect }]}>
             <Image
               source={{ uri: festival.gif_url }}
               style={styles.gif}
               contentFit="cover"
-              transition={400}
+              // ✅ no `transition` — scheduled animations on early unmount crash Fabric
               onLoad={(e) => {
+                if (!mountedRef.current) return;
                 const w = e?.source?.width;
                 const h = e?.source?.height;
                 if (w && h) {
-                  setAspect(Math.min(Math.max(w / h, 0.5), 1));
+                  const next = Math.min(Math.max(w / h, 0.5), 1);
+                  setTimeout(() => {
+                    if (mountedRef.current) setAspect(next);
+                  }, 0);
                 }
               }}
               onError={() => {
-                console.log("GIF failed to load, hiding festival block.");
-                setImageError(true);
+                console.log("GIF failed to load:", festival.gif_url);
+                console.log(
+                  "GIF failed to load, showing text-only festival card.",
+                );
+                if (!mountedRef.current) return;
+                setTimeout(() => {
+                  if (mountedRef.current) {
+                    setImageError(true);
+                    // safety: ensure parent loader hides even if fetch
+                    // already finished before this fires
+                    notifyLoaded();
+                  }
+                }, 0);
               }}
             />
           </View>
@@ -286,24 +356,15 @@ export default function FestivalBlock() {
           style={[
             styles.textContainer,
             isDark && styles.textContainerDark,
-            // 🟢 Make text full width if image is hidden
-            isSmallScreen && { width: "100%" },
+            // If image hidden (small screen OR image error), make text full width
+            !showImage && { width: "100%" },
           ]}
         >
           <MagicParticles width={box.w} height={box.h} isDark={isDark} />
 
           <View style={styles.messageWrap}>
-            <Text style={[styles.quoteMark, isDark && styles.quoteMarkDark]}>
-              ❄
-            </Text>
-
             <Text style={[styles.message, isDark && styles.messageDark]}>
               {festival.message}
-            </Text>
-
-            <View style={[styles.divider, isDark && styles.dividerDark]} />
-            <Text style={[styles.signoff, isDark && styles.signoffDark]}>
-              — Team FitWisely
             </Text>
           </View>
         </View>
@@ -373,7 +434,10 @@ function createStyles(
       minWidth: 0,
       backgroundColor: "#FFFFFF",
       borderRadius: s(12),
-      padding: s(12),
+      paddingRight: s(10),
+      paddingLeft: s(10),
+      paddingVertical: vs(5),
+      paddingHorizontal: s(5),
       justifyContent: "center",
       alignItems: "center",
       borderWidth: 1,
@@ -386,7 +450,7 @@ function createStyles(
       overflow: "hidden",
     },
     message: {
-      fontSize: ms(isSmallScreen ? 14 : 15),
+      fontSize: ms(isSmallScreen ? 12 : 12),
       color: "#78350F",
       textAlign: "center",
       lineHeight: ms(22),
@@ -402,22 +466,6 @@ function createStyles(
       alignItems: "center",
       zIndex: 1,
     },
-    quoteMark: { fontSize: ms(22), color: "#F59E0B" },
-    quoteMarkDark: { color: "#FDE68A" },
-    divider: {
-      width: s(120),
-      height: 1,
-      borderRadius: 1,
-      backgroundColor: "#FED7AA",
-    },
-    dividerDark: { backgroundColor: "#636363" },
-    signoff: {
-      fontSize: ms(12),
-      fontWeight: "700",
-      color: "#C2410C",
-      letterSpacing: 0.5,
-    },
-    signoffDark: { color: "#FDBA74" },
 
     containerDark: {
       backgroundColor: "#1E293B",

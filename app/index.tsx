@@ -1,4 +1,3 @@
-// app/index.tsx
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import NetInfo from "@react-native-community/netinfo";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
@@ -8,13 +7,14 @@ import { useResponsive } from "../hooks/useResponsive";
 import {
   ActivityIndicator,
   RefreshControl,
-  SafeAreaView,
   ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
 } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+
 import AuthDialog from "../components/AuthDialog";
 import FestivalBlock from "../components/FestivalBlock";
 import { useAuth } from "../context/AuthContext";
@@ -81,7 +81,9 @@ export default function LandingScreen() {
   const hasLoadedSuccessfullyRef = useRef(false);
   const { user, isLoggedIn, checkSession } = useAuth();
 
-  // ✅ Theming
+  const [isFestivalLoading, setIsFestivalLoading] = useState(true);
+  const [festivalKey, setFestivalKey] = useState(0);
+
   const { theme } = useTheme();
   const isDark = theme === "dark";
 
@@ -102,9 +104,6 @@ export default function LandingScreen() {
     getTimeGreeting(),
   );
 
-  // 🟢 Track FestivalBlock loading
-  const [isFestivalLoading, setIsFestivalLoading] = useState(true);
-
   const [publicStats, setPublicStats] = useState<PublicStats | null>(null);
 
   const params = useLocalSearchParams();
@@ -120,6 +119,9 @@ export default function LandingScreen() {
       setErrorType(null);
       setGreeting(getTimeGreeting());
 
+      setIsFestivalLoading(true);
+      setFestivalKey((k) => k + 1);
+
       try {
         const networkState = await NetInfo.fetch();
         if (
@@ -132,9 +134,18 @@ export default function LandingScreen() {
 
         if (!API_BASE) throw new Error("API configuration unavailable");
 
-        const res = await fetch(`${API_BASE}/public/stats`, {
-          credentials: "include",
-        });
+        const res = await fetch(
+          `${API_BASE}/public/stats?t=${Date.now()}`,
+          {
+            credentials: "include",
+            cache: "no-store",
+            headers: {
+              "Cache-Control": "no-cache, no-store, must-revalidate",
+              Pragma: "no-cache",
+              Expires: "0",
+            },
+          },
+        );
         if (!res.ok) throw new Error(`Backend returned status ${res.status}`);
 
         const data = await res.json();
@@ -174,11 +185,14 @@ export default function LandingScreen() {
       } finally {
         setLoading(false);
         setRefreshing(false);
-        setIsFestivalLoading(false);
       }
     },
     [API_BASE, checkSession],
   );
+
+  const handleFestivalLoaded = useCallback(() => {
+    setIsFestivalLoading(false);
+  }, []);
 
   useFocusEffect(
     useCallback(() => {
@@ -186,7 +200,6 @@ export default function LandingScreen() {
     }, [loadHomeData]),
   );
 
-  // Small helper so every stat card renders identically
   const renderStat = (opts: {
     key: string;
     accent: string;
@@ -226,20 +239,18 @@ export default function LandingScreen() {
     </View>
   );
 
-  // 🚨 UPDATED EFFECT
   useEffect(() => {
-    // Only run if we have the param AND we have fetched the groups
     if (params.open_story_user_id && storyGroups.length > 0) {
       const targetId = Number(params.open_story_user_id);
-      
-      const groupIndex = storyGroups.findIndex(g => g.user_id === targetId);
-      
+
+      const groupIndex = storyGroups.findIndex((g) => g.user_id === targetId);
+
       if (groupIndex !== -1) {
         setStartGroupIndex(groupIndex);
         setStoryVisible(true);
       }
     }
-  }, [params.open_story_user_id, storyGroups]); // 👈 Make sure storyGroups is in the dependency array
+  }, [params.open_story_user_id, storyGroups]);
 
   if (loading && !hasLoadedSuccessfully) {
     return (
@@ -355,9 +366,16 @@ export default function LandingScreen() {
           </Text>
         </View>
 
-        {/* 🟢 Festival Block Loading Fallback */}
+        {/* 🟢 Festival block area */}
         {isFestivalLoading ? (
-          <View style={styles.festivalPlaceholder}>
+          <View
+            style={[
+              styles.festivalPlaceholder,
+              isDark
+                ? { backgroundColor: "#1E293B", borderColor: "#334155" }
+                : { backgroundColor: "#FFF7ED", borderColor: "#FED7AA" },
+            ]}
+          >
             <ActivityIndicator
               size="small"
               color={isDark ? "#4ecca3" : "#2e7d32"}
@@ -365,15 +383,21 @@ export default function LandingScreen() {
             <Text
               style={[
                 styles.festivalLoadingText,
-                isDark && { color: "#94A3B8" },
+                isDark ? { color: "#FDE68A" } : { color: "#C2410C" },
               ]}
             >
-              Festival loading...
+              Festival Loading...
             </Text>
           </View>
-        ) : (
-          <FestivalBlock />
-        )}
+        ) : null}
+
+        {/* Always mounted while loading (hidden) so onLoaded fires */}
+        <View style={isFestivalLoading ? { display: "none" } : undefined}>
+          <FestivalBlock
+            key={festivalKey}
+            onLoaded={handleFestivalLoaded}
+          />
+        </View>
 
         {/* ⭐ TRUST METRICS */}
         <View style={styles.statsGrid}>
@@ -468,7 +492,6 @@ export default function LandingScreen() {
               caption: "Managed",
             })}
         </View>
-
         {/* Fitness Tracker Card */}
         <View
           style={[
@@ -538,7 +561,6 @@ export default function LandingScreen() {
             </Text>
           </View>
         </View>
-
         {/* How to use Fitness Tracker */}
         <View style={styles.stepsBox}>
           <Text style={[styles.stepsTitle, isDark && { color: "#F8FAFC" }]}>
@@ -626,7 +648,6 @@ export default function LandingScreen() {
             </Text>
           </View>
         </View>
-
         {/* Background Power Settings */}
         <View
           style={[
@@ -748,7 +769,6 @@ export default function LandingScreen() {
             </Text>
           </View>
         </View>
-
         {/* Teams & Leaderboards Card */}
         <View
           style={[
@@ -816,7 +836,6 @@ export default function LandingScreen() {
             </Text>
           </View>
         </View>
-
         {/* How to use Teams */}
         <View style={styles.stepsBox}>
           <Text style={[styles.stepsTitle, isDark && { color: "#F8FAFC" }]}>
@@ -871,7 +890,6 @@ export default function LandingScreen() {
             </Text>
           </View>
         </View>
-
         <View style={styles.stepsBox}>
           <Text style={[styles.stepsTitle, isDark && { color: "#F8FAFC" }]}>
             How to use a Team:
@@ -929,7 +947,6 @@ export default function LandingScreen() {
             </Text>
           </View>
         </View>
-
         {/* Stories & Reels Card */}
         <View
           style={[
@@ -974,7 +991,6 @@ export default function LandingScreen() {
             </Text>
           </View>
         </View>
-
         {/* How to use Stories & Reels */}
         <View style={styles.stepsBox}>
           <Text style={[styles.stepsTitle, isDark && { color: "#F8FAFC" }]}>
@@ -1032,7 +1048,6 @@ export default function LandingScreen() {
             </Text>
           </View>
         </View>
-
         {/* Task Manager Card */}
         <View
           style={[
@@ -1088,7 +1103,6 @@ export default function LandingScreen() {
             </Text>
           </View>
         </View>
-
         {/* How to manage Tasks */}
         <View style={styles.stepsBox}>
           <Text style={[styles.stepsTitle, isDark && { color: "#F8FAFC" }]}>
@@ -1199,6 +1213,23 @@ function createStyles(
   const { s, vs, ms, isSmallScreen } = r;
 
   return StyleSheet.create({
+    festivalPlaceholder: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      paddingVertical: vs(20),
+      paddingHorizontal: s(16),
+      gap: s(8),
+      width: "100%",
+      borderRadius: s(16),
+      borderWidth: 1,
+      marginBottom: vs(18),
+    },
+    festivalLoadingText: {
+      fontSize: ms(14),
+      fontWeight: "700",
+      letterSpacing: 0.3,
+    },
     statAccent: {
       position: "absolute",
       top: 0,
@@ -1438,18 +1469,5 @@ function createStyles(
       gap: s(8),
     },
     retryBtnText: { color: "#1a1a2e", fontWeight: "bold", fontSize: ms(15) },
-
-    festivalPlaceholder: {
-      flexDirection: "row",
-      alignItems: "center",
-      justifyContent: "center",
-      paddingVertical: vs(20),
-      gap: s(8),
-      width: "100%",
-    },
-    festivalLoadingText: {
-      fontSize: ms(14),
-      fontWeight: "600",
-    },
   });
 }
