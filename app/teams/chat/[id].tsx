@@ -1953,14 +1953,8 @@ export default function TeamChatScreen() {
               {isMe && !deleted && (
                 <Ionicons
                   name={m.read_by_other ? "checkmark-done" : "checkmark"}
-                  size={14}
-                  color={
-                    m.read_by_other
-                      ? "#38BDF8"
-                      : isMe
-                        ? ON_ACCENT_MUTED
-                        : colors.textFaint
-                  }
+                  size={16}
+                  color={m.read_by_other ? "#1D4ED8" : ON_ACCENT_MUTED}
                 />
               )}
             </View>
