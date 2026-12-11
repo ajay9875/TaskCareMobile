@@ -378,6 +378,50 @@ const YT_JS = `
     }, 300);
   }
 
+    /* ---- swipe down = go back to the SAME short you just left ---- */
+  var st = {};
+  try { st = JSON.parse(sessionStorage.getItem('__fwseen') || '{}'); } catch (e) {}
+  var seen = st.seen || [], pos = typeof st.pos === 'number' ? st.pos : -1;
+  var swipeDir = 0, ty = 0, dirT = null;
+
+  function saveSeen() {
+    try { sessionStorage.setItem('__fwseen', JSON.stringify({ seen: seen, pos: pos })); } catch (e) {}
+  }
+  function curId() {
+    var m = location.pathname.match(/^\/shorts\/([\w-]+)/);
+    return m ? m[1] : null;
+  }
+  doc.addEventListener('touchstart', function (e) {
+    if (e.touches && e.touches.length === 1) ty = e.touches[0].clientY;
+  }, { passive: true, capture: true });
+  doc.addEventListener('touchend', function (e) {
+    var t = e.changedTouches && e.changedTouches[0];
+    if (!t) return;
+    var dy = t.clientY - ty;
+    swipeDir = Math.abs(dy) < 40 ? 0 : (dy > 0 ? -1 : 1);   // finger moved down = previous short
+    clearTimeout(dirT);
+    dirT = setTimeout(function () { swipeDir = 0; }, 1500);
+  }, { passive: true, capture: true });
+
+  setInterval(function () {
+    var id = curId();
+    if (!id || seen[pos] === id) return;
+    if (swipeDir === -1 && pos > 0) {            // user swiped back
+      swipeDir = 0;
+      var want = seen[pos - 1];
+      pos--;
+      saveSeen();
+      if (id !== want) location.replace('/shorts/' + want);
+      return;
+    }
+    swipeDir = 0;
+    seen = seen.slice(0, pos + 1);               // new forward short
+    seen.push(id);
+    if (seen.length > 30) seen.shift();
+    pos = seen.length - 1;
+    saveSeen();
+  }, 400);
+
   window.__fwy = {
     resume: function () { forced = false; auto(); },
     pause: function () {
