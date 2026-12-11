@@ -75,6 +75,9 @@ if (!isExpoGo) {
   }
 }
 
+const MAX_ACTIVE_STORIES = 5;
+const STORY_TTL_MS = 24 * 60 * 60 * 1000;
+
 function MainLayout() {
   const router = useRouter();
   const routerRef = useRef(router);
@@ -124,7 +127,9 @@ function MainLayout() {
   // Add a function to fetch the stories
   const fetchAllStories = useCallback(async () => {
     try {
-      const res = await fetch(`${API_BASE}/stories`, { credentials: "include" });
+      const res = await fetch(`${API_BASE}/stories`, {
+        credentials: "include",
+      });
       const data = await res.json();
       if (data.status === "success") {
         setGlobalStoryGroups(data.groups || []);
@@ -216,6 +221,41 @@ function MainLayout() {
 
   const uploadStory = async () => {
     if (storyBusy) return;
+
+    // count only stories that are still live (younger than 24h)
+    const localCount = (myStoryGroup?.stories ?? []).filter((st: any) => {
+      const t = Date.parse(st.created_at);
+      return isNaN(t) || Date.now() - t < STORY_TTL_MS;
+    }).length;
+
+    if (localCount >= MAX_ACTIVE_STORIES) {
+      // confirm with the server so a stale local list never blocks a valid upload
+      setStoryBusy(true);
+      let full = false;
+      try {
+        const res = await fetch(`${API_BASE}/stories`, {
+          credentials: "include",
+        });
+        if (res.ok) {
+          const data = await res.json();
+          const mine = data.groups?.find(
+            (g: any) => Number(g.user_id) === Number(user?.id),
+          );
+          setMyStoryGroup(mine || null);
+          full = (mine?.stories?.length ?? 0) >= MAX_ACTIVE_STORIES;
+        }
+      } catch {}
+      setStoryBusy(false);
+
+      if (full) {
+        Alert.alert(
+          "Story limit reached",
+          `You can have up to ${MAX_ACTIVE_STORIES} active stories. Delete one or wait for it to expire (24 hours) before adding a new one.`,
+        );
+        return;
+      }
+    }
+
     setStoryBusy(true);
     const r = await pickAndUploadStory();
     setStoryBusy(false);
@@ -275,44 +315,52 @@ function MainLayout() {
 
   const openFromNotification = (data: any, notificationId?: string) => {
     if (!data) return;
-    if (notificationId && lastHandledNotifIdRef.current === notificationId) return;
+    if (notificationId && lastHandledNotifIdRef.current === notificationId)
+      return;
     if (notificationId) lastHandledNotifIdRef.current = notificationId;
 
     if (data.screen === "steps") {
       routerRef.current.push("/steps");
-    } 
-    // 🚨 FIXED BLOCK
+    }
+    // 🚨 FIXED: Handle story notification
     else if (data.screen === "story" && data.user_id) {
       const targetId = Number(data.user_id);
-      
-      // 1. If groups are already loaded
+
+      // 1. Check if we already have the data loaded in memory
       if (globalStoryGroups.length > 0) {
-        const idx = globalStoryGroups.findIndex(g => g.user_id === targetId);
+        const idx = globalStoryGroups.findIndex((g) => g.user_id === targetId);
         if (idx !== -1) {
           setGlobalStoryIndex(idx);
           setGlobalStoryVisible(true);
+          return;
         }
-      } else {
-        // 2. If groups aren't loaded, fetch them, then use the fresh data directly
-        fetchAllStories().then(async () => {
-          // Re-fetch the data synchronously to get the latest state
-          const res = await fetch(`${API_BASE}/stories`, { credentials: "include" });
+      }
+
+      // 2. If not loaded (or user not found), fetch fresh data SYNCHRONOUSLY
+      (async () => {
+        try {
+          const res = await fetch(`${API_BASE}/stories`, {
+            credentials: "include",
+          });
           const freshData = await res.json();
-          
+
           if (freshData.status === "success") {
             const groups = freshData.groups || [];
-            setGlobalStoryGroups(groups); // Update state
-            
+            setGlobalStoryGroups(groups); // Save for later use
+
             const idx = groups.findIndex((g: any) => g.user_id === targetId);
             if (idx !== -1) {
               setGlobalStoryIndex(idx);
               setGlobalStoryVisible(true);
+            } else {
+              console.log("❌ User story not found in groups");
             }
           }
-        });
-      }
-    }
-    else if (data.screen === "team-chat" && data.team_id) {
+        } catch (err) {
+          console.log("❌ Failed to fetch stories for notification", err);
+        }
+      })();
+    } else if (data.screen === "team-chat" && data.team_id) {
       const teamIdNum = Number(data.team_id);
       if (!Number.isSafeInteger(teamIdNum) || teamIdNum <= 0) return;
       routerRef.current.push({
@@ -326,7 +374,7 @@ function MainLayout() {
       });
     }
   };
-  
+
   useEffect(() => {
     const handleDeepLink = ({ url }: { url: string }) => {
       const parsed = Linking.parse(url);
@@ -347,17 +395,27 @@ function MainLayout() {
   }, []);
 
   useEffect(() => {
-    if (!Notifications || !isAppReady) return;
-    (async () => {
-      const response = await Notifications.getLastNotificationResponseAsync();
-      if (!response) return;
-      openFromNotification(
-        response.notification.request.content.data,
-        response.notification.request.identifier,
-      );
-      await Notifications.clearLastNotificationResponseAsync?.();
-    })().catch(() => {});
-  }, [isAppReady]);
+    if (!Notifications || !isAppReady || !isLoggedIn) return; // 🚨 Wait for isLoggedIn
+
+    // Add a small delay to let the session cookies settle on cold start
+    const timer = setTimeout(async () => {
+      try {
+        const response = await Notifications.getLastNotificationResponseAsync();
+        if (!response) return;
+
+        openFromNotification(
+          response.notification.request.content.data,
+          response.notification.request.identifier,
+        );
+
+        await Notifications.clearLastNotificationResponseAsync?.();
+      } catch (e) {
+        console.log("Notification cold start error:", e);
+      }
+    }, 1000); // 1 second delay
+
+    return () => clearTimeout(timer);
+  }, [isAppReady, isLoggedIn]); // 🚨 Add isLoggedIn to dependencies
 
   useEffect(() => {
     const sub = AppState.addEventListener("change", (next) => {

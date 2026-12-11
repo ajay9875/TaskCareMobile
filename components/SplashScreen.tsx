@@ -16,7 +16,7 @@ export default function SplashScreen({ onFinish }: { onFinish?: () => void }) {
 
     const timer = setTimeout(() => {
       if (onFinish) onFinish();
-    }, 100);
+    }, 1000);
 
     return () => clearTimeout(timer);
   }, [spinValue, onFinish]);

@@ -134,18 +134,15 @@ export default function LandingScreen() {
 
         if (!API_BASE) throw new Error("API configuration unavailable");
 
-        const res = await fetch(
-          `${API_BASE}/public/stats?t=${Date.now()}`,
-          {
-            credentials: "include",
-            cache: "no-store",
-            headers: {
-              "Cache-Control": "no-cache, no-store, must-revalidate",
-              Pragma: "no-cache",
-              Expires: "0",
-            },
+        const res = await fetch(`${API_BASE}/public/stats?t=${Date.now()}`, {
+          credentials: "include",
+          cache: "no-store",
+          headers: {
+            "Cache-Control": "no-cache, no-store, must-revalidate",
+            Pragma: "no-cache",
+            Expires: "0",
           },
-        );
+        });
         if (!res.ok) throw new Error(`Backend returned status ${res.status}`);
 
         const data = await res.json();
@@ -276,6 +273,7 @@ export default function LandingScreen() {
     const isOffline = errorType === "offline";
     return (
       <SafeAreaView
+        edges={["top", "left", "right"]}
         style={{ flex: 1, backgroundColor: isDark ? "#0F172A" : "#1a1a2e" }}
       >
         <View style={styles.errorContainer}>
@@ -325,9 +323,11 @@ export default function LandingScreen() {
 
   return (
     <SafeAreaView
+      edges={["left", "right"]}
       style={{ flex: 1, backgroundColor: isDark ? "#0F172A" : "#f8f9fa" }}
     >
       <ScrollView
+        style={{ flex: 1 }}
         contentContainerStyle={styles.scrollContainer}
         refreshControl={
           <RefreshControl
@@ -393,10 +393,7 @@ export default function LandingScreen() {
 
         {/* Always mounted while loading (hidden) so onLoaded fires */}
         <View style={isFestivalLoading ? { display: "none" } : undefined}>
-          <FestivalBlock
-            key={festivalKey}
-            onLoaded={handleFestivalLoaded}
-          />
+          <FestivalBlock key={festivalKey} onLoaded={handleFestivalLoaded} />
         </View>
 
         {/* ⭐ TRUST METRICS */}
@@ -1290,8 +1287,8 @@ function createStyles(
     container: { flex: 1, paddingHorizontal: s(15) },
     scrollContainer: {
       padding: s(15),
-      paddingBottom: vs(30),
-      paddingTop: vs(10),
+      paddingBottom: vs(15),
+      paddingTop: vs(15),
       alignItems: "center",
     },
 
