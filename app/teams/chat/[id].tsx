@@ -1221,8 +1221,6 @@ export default function TeamChatScreen() {
 
         const newMsgs: Message[] = data.messages || [];
         const changed: Message[] = data.changed || [];
-        const readUpdates: { id: number; read: boolean }[] =
-          data.read_updates || [];
 
         if (initial) {
           hasMoreRef.current = !!data.has_more;
@@ -1231,8 +1229,7 @@ export default function TeamChatScreen() {
             : 0;
           setMessages(newMsgs);
           initialOkRef.current = true;
-          // ✅ Change condition to also trigger if there are readUpdates
-        } else if (newMsgs.length || changed.length || readUpdates.length) {
+        } else if (newMsgs.length || changed.length) {
           if (newMsgs.length) {
             lastIdRef.current = Math.max(
               lastIdRef.current,
@@ -1248,18 +1245,7 @@ export default function TeamChatScreen() {
               next = next.map((m) => map.get(m.id) ?? m);
             }
 
-            // 2. ✅ Apply Read Receipts (Turns ticks Blue)
-            if (readUpdates.length) {
-              const readMap = new Map(readUpdates.map((r) => [r.id, r.read]));
-              next = next.map((m) => {
-                if (readMap.has(m.id)) {
-                  return { ...m, read_by_other: readMap.get(m.id) };
-                }
-                return m;
-              });
-            }
-
-            // 3. Add new messages
+            // 2. Add new messages
             if (newMsgs.length) {
               const have = new Set(next.map((m) => m.id));
               const add = newMsgs.filter((m) => !have.has(m.id));
@@ -1267,6 +1253,7 @@ export default function TeamChatScreen() {
             }
             return next;
           });
+
           const incoming = newMsgs.filter(
             (m) => Number(m.user_id) !== Number(userIdRef.current),
           ).length;
@@ -1274,6 +1261,28 @@ export default function TeamChatScreen() {
             setNewCount((c) => c + incoming);
           }
         }
+
+        // ✅ Blue ticks: mark all of MY messages up to the other person's
+        // read position as read. Runs on every poll, even with no new messages.
+        const otherReadId = Number(data.other_read_id ?? 0);
+        if (otherReadId > 0) {
+          setMessages((prev) => {
+            let touched = false;
+            const next = prev.map((m) => {
+              if (
+                Number(m.user_id) === Number(userIdRef.current) &&
+                !m.read_by_other &&
+                m.id <= otherReadId
+              ) {
+                touched = true;
+                return { ...m, read_by_other: true };
+              }
+              return m;
+            });
+            return touched ? next : prev;
+          });
+        }
+
         setError(null);
       } catch {
         if (initial) setError("Couldn't load messages. Pull back and retry.");
