@@ -7,11 +7,15 @@ import {
   Alert,
   Animated,
   Easing,
+  Keyboard,
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
 } from "react-native";
@@ -20,6 +24,7 @@ import Avatar from "./Avatar";
 
 const API_BASE = process.env.EXPO_PUBLIC_BASE_API;
 const STORY_MS = 5000;
+const REACTIONS = ["❤️", "😂", "😮", "😢", "👏", "🔥"];
 
 type Story = {
   id: number;
@@ -29,7 +34,6 @@ type Story = {
   created_at?: string | null;
   seen?: boolean;
   views?: number | null;
-  // 🚨 Added for video support
   media_type?: string;
   duration_seconds?: number | null;
 };
@@ -90,6 +94,13 @@ export default function StoryViewer({
   const [viewersLoading, setViewersLoading] = useState(false);
   const [viewersError, setViewersError] = useState(false);
 
+  // reply / reaction state
+  const [replyText, setReplyText] = useState("");
+  const [replyFocused, setReplyFocused] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [sentFlash, setSentFlash] = useState<string | null>(null);
+  const flashTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   const progress = useRef(new Animated.Value(0)).current;
   const cur = useRef(0);
   const viewedRef = useRef<Set<number>>(new Set());
@@ -97,9 +108,9 @@ export default function StoryViewer({
 
   const group = groups[gi];
   const story = group?.stories[si];
-  const paused = holding || sheetOpen || busy;
+  const paused = holding || sheetOpen || busy || replyFocused || sending;
 
-  // 🚨 VIDEO SETUP
+  // VIDEO SETUP
   const isVideo = story?.media_type === "video";
   const [videoMs, setVideoMs] = useState(0);
 
@@ -140,12 +151,32 @@ export default function StoryViewer({
     return () => progress.removeListener(id);
   }, [progress]);
 
+  // Android back-button / swipe can hide the keyboard without a blur event,
+  // which would leave the story paused forever. Listen for it explicitly.
+  useEffect(() => {
+    const sub = Keyboard.addListener("keyboardDidHide", () => {
+      setReplyFocused(false);
+    });
+    return () => sub.remove();
+  }, []);
+
+  // clear any pending "sent" flash timer on unmount
+  useEffect(() => {
+    return () => {
+      if (flashTimer.current) clearTimeout(flashTimer.current);
+    };
+  }, []);
+
   // open at the requested group
   useEffect(() => {
     if (!visible) return;
     setGi(startGroup);
     setSi(firstUnseen(groups[startGroup]));
     setSheetOpen(false);
+    setReplyText("");
+    setReplyFocused(false);
+    setSending(false);
+    setSentFlash(null);
     viewedRef.current = new Set();
   }, [visible, startGroup]);
 
@@ -155,9 +186,13 @@ export default function StoryViewer({
     progress.stopAnimation();
     progress.setValue(0);
     cur.current = 0;
-    setVideoMs(0); // 🚨 Reset video duration
+    setVideoMs(0);
     setImgReady(!story.url);
     setSheetOpen(false);
+    setReplyText("");
+    setReplyFocused(false);
+    setSentFlash(null);
+    Keyboard.dismiss();
     if (!group?.is_me && !viewedRef.current.has(story.id)) {
       viewedRef.current.add(story.id);
       fetch(`${API_BASE}/stories/${story.id}/view`, {
@@ -168,6 +203,8 @@ export default function StoryViewer({
   }, [visible, gi, si, story?.id]);
 
   const close = useCallback(() => {
+    Keyboard.dismiss();
+    setReplyFocused(false);
     onClose();
     onChanged?.();
   }, [onClose, onChanged]);
@@ -190,10 +227,10 @@ export default function StoryViewer({
     }
   };
 
-  // run the timer once the image is ready; pause-aware
+  // run the timer once the media is ready; pause-aware
   useEffect(() => {
     if (!visible || !story || !imgReady || paused) return;
-    const remaining = durMs * (1 - cur.current); // 🚨 Use durMs here
+    const remaining = durMs * (1 - cur.current);
     const anim = Animated.timing(progress, {
       toValue: 1,
       duration: Math.max(remaining, 50),
@@ -204,7 +241,7 @@ export default function StoryViewer({
       if (finished) nextRef.current();
     });
     return () => anim.stop();
-  }, [visible, gi, si, imgReady, paused, durMs]); // 🚨 Add durMs to dependency array
+  }, [visible, gi, si, imgReady, paused, durMs]);
 
   const openViewers = async () => {
     if (!story) return;
@@ -243,8 +280,6 @@ export default function StoryViewer({
               Alert.alert("Couldn't delete", "Please try again.");
               return;
             }
-
-            // 🚨 Show success message before closing
             Alert.alert("Success", "Story deleted successfully");
             close();
           } catch {
@@ -257,7 +292,58 @@ export default function StoryViewer({
     ]);
   };
 
+  const sendReply = async (payload: { text?: string; reaction?: string }) => {
+    if (!story || sending) return;
+    const storyId = story.id;
+    setSending(true);
+    try {
+      const res = await fetch(`${API_BASE}/stories/${storyId}/reply`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        Alert.alert("Couldn't send", data?.error || "Please try again.");
+        return;
+      }
+      setReplyText("");
+      Keyboard.dismiss();
+      setReplyFocused(false);
+      setSentFlash(
+        payload.reaction ? `${payload.reaction}  Sent` : "Reply sent",
+      );
+      if (flashTimer.current) clearTimeout(flashTimer.current);
+      flashTimer.current = setTimeout(() => setSentFlash(null), 1500);
+    } catch {
+      Alert.alert("Couldn't send", "Check your internet connection.");
+    } finally {
+      setSending(false);
+    }
+  };
+
+  // tapping the media while the keyboard is open should only dismiss it
+  const onTapPrev = () => {
+    if (replyFocused) {
+      Keyboard.dismiss();
+      setReplyFocused(false);
+      return;
+    }
+    goPrev();
+  };
+  const onTapNext = () => {
+    if (replyFocused) {
+      Keyboard.dismiss();
+      setReplyFocused(false);
+      return;
+    }
+    goNext();
+  };
+
   if (!visible || !group || !story) return null;
+
+  const canSend = !!replyText.trim() && !sending;
 
   return (
     <Modal
@@ -267,164 +353,219 @@ export default function StoryViewer({
       onRequestClose={close}
     >
       <SafeAreaView style={s.root}>
-        {/* progress bars */}
-        <View style={s.bars}>
-          {group.stories.map((st, i) => (
-            <View key={st.id} style={s.barTrack}>
-              {i < si ? (
-                <View style={[s.barFill, { width: "100%" }]} />
-              ) : i === si ? (
-                <Animated.View
-                  style={[
-                    s.barFill,
-                    {
-                      width: progress.interpolate({
-                        inputRange: [0, 1],
-                        outputRange: ["0%", "100%"],
-                      }),
-                    },
-                  ]}
-                />
-              ) : null}
-            </View>
-          ))}
-        </View>
-
-        {/* header */}
-        <View style={s.header}>
-          <Avatar
-            uri={group.avatar_url}
-            cacheKey={group.avatar_key}
-            letter={group.name?.charAt(0)?.toUpperCase() || "?"}
-            size={36}
-            bg="#4F46E5"
-            fontSize={16}
-          />
-          <View style={{ flex: 1, marginLeft: 10 }}>
-            <Text style={s.name} numberOfLines={1}>
-              {group.is_me ? "My story" : group.name}
-            </Text>
-            <Text style={s.time}>
-              {ago(story.created_at)} · {clock(story.created_at)}
-            </Text>
+        <KeyboardAvoidingView
+          style={{ flex: 1 }}
+          behavior={Platform.OS === "ios" ? "padding" : "height"}
+        >
+          {/* progress bars */}
+          <View style={s.bars}>
+            {group.stories.map((st, i) => (
+              <View key={st.id} style={s.barTrack}>
+                {i < si ? (
+                  <View style={[s.barFill, { width: "100%" }]} />
+                ) : i === si ? (
+                  <Animated.View
+                    style={[
+                      s.barFill,
+                      {
+                        width: progress.interpolate({
+                          inputRange: [0, 1],
+                          outputRange: ["0%", "100%"],
+                        }),
+                      },
+                    ]}
+                  />
+                ) : null}
+              </View>
+            ))}
           </View>
+
+          {/* header */}
+          <View style={s.header}>
+            <Avatar
+              uri={group.avatar_url}
+              cacheKey={group.avatar_key}
+              letter={group.name?.charAt(0)?.toUpperCase() || "?"}
+              size={36}
+              bg="#4F46E5"
+              fontSize={16}
+            />
+            <View style={{ flex: 1, marginLeft: 10 }}>
+              <Text style={s.name} numberOfLines={1}>
+                {group.is_me ? "My story" : group.name}
+              </Text>
+              <Text style={s.time}>
+                {ago(story.created_at)} · {clock(story.created_at)}
+              </Text>
+            </View>
+            {group.is_me && (
+              <TouchableOpacity onPress={deleteStory} style={s.iconBtn}>
+                <Ionicons name="trash-outline" size={22} color="#fff" />
+              </TouchableOpacity>
+            )}
+            <TouchableOpacity onPress={close} style={s.iconBtn}>
+              <Ionicons name="close" size={26} color="#fff" />
+            </TouchableOpacity>
+          </View>
+
+          {/* media + tap zones */}
+          <View style={s.body}>
+            {story.url ? (
+              isVideo ? (
+                <VideoView
+                  player={player}
+                  style={StyleSheet.absoluteFill}
+                  contentFit="contain"
+                  nativeControls={false}
+                />
+              ) : (
+                <Image
+                  source={{ uri: story.url, cacheKey: story.key }}
+                  style={StyleSheet.absoluteFill}
+                  contentFit="contain"
+                  onLoad={() => setImgReady(true)}
+                  onError={() => setImgReady(true)}
+                />
+              )
+            ) : (
+              <Text style={s.unavailable}>Story unavailable</Text>
+            )}
+            {!imgReady && (
+              <ActivityIndicator
+                style={StyleSheet.absoluteFill}
+                size="large"
+                color="#fff"
+              />
+            )}
+            <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
+              <View style={{ flex: 1, flexDirection: "row" }}>
+                <Pressable
+                  style={{ flex: 1 }}
+                  onPress={onTapPrev}
+                  onPressIn={() => setHolding(true)}
+                  onPressOut={() => setHolding(false)}
+                />
+                <Pressable
+                  style={{ flex: 2 }}
+                  onPress={onTapNext}
+                  onPressIn={() => setHolding(true)}
+                  onPressOut={() => setHolding(false)}
+                />
+              </View>
+            </View>
+          </View>
+
+          {!!story.caption && <Text style={s.caption}>{story.caption}</Text>}
+
           {group.is_me && (
-            <TouchableOpacity onPress={deleteStory} style={s.iconBtn}>
-              <Ionicons name="trash-outline" size={22} color="#fff" />
+            <TouchableOpacity style={s.viewsBtn} onPress={openViewers}>
+              <Ionicons name="eye-outline" size={20} color="#fff" />
+              <Text style={s.viewsText}>{story.views ?? 0}</Text>
             </TouchableOpacity>
           )}
-          <TouchableOpacity onPress={close} style={s.iconBtn}>
-            <Ionicons name="close" size={26} color="#fff" />
-          </TouchableOpacity>
-        </View>
 
-        {/* image + tap zones */}
-        <View style={s.body}>
-          {story.url ? (
-            isVideo ? (
-              <VideoView
-                player={player}
-                style={StyleSheet.absoluteFill}
-                contentFit="contain"
-                nativeControls={false}
-              />
-            ) : (
-              <Image
-                source={{ uri: story.url, cacheKey: story.key }}
-                style={StyleSheet.absoluteFill}
-                contentFit="contain"
-                onLoad={() => setImgReady(true)}
-                onError={() => setImgReady(true)}
-              />
-            )
-          ) : (
-            <Text style={s.unavailable}>Story unavailable</Text>
-          )}
-          {!imgReady && (
-            <ActivityIndicator
-              style={StyleSheet.absoluteFill}
-              size="large"
-              color="#fff"
-            />
-          )}
-          <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
-            <View style={{ flex: 1, flexDirection: "row" }}>
-              <Pressable
-                style={{ flex: 1 }}
-                onPress={goPrev}
-                onPressIn={() => setHolding(true)}
-                onPressOut={() => setHolding(false)}
-              />
-              <Pressable
-                style={{ flex: 2 }}
-                onPress={goNext}
-                onPressIn={() => setHolding(true)}
-                onPressOut={() => setHolding(false)}
-              />
-            </View>
-          </View>
-        </View>
-
-        {!!story.caption && <Text style={s.caption}>{story.caption}</Text>}
-
-        {group.is_me && (
-          <TouchableOpacity style={s.viewsBtn} onPress={openViewers}>
-            <Ionicons name="eye-outline" size={20} color="#fff" />
-            <Text style={s.viewsText}>{story.views ?? 0}</Text>
-          </TouchableOpacity>
-        )}
-
-        {/* viewers sheet */}
-        {sheetOpen && (
-          <View style={s.sheetWrap}>
-            <Pressable
-              style={StyleSheet.absoluteFill}
-              onPress={() => setSheetOpen(false)}
-            />
-            <View style={s.sheet}>
-              <View style={s.sheetHead}>
-                <Text style={s.sheetTitle}>Viewed by {viewers.length}</Text>
-                <TouchableOpacity onPress={() => setSheetOpen(false)}>
-                  <Ionicons name="close" size={22} color="#0F172A" />
+          {/* reply + reactions (only on other people's stories) */}
+          {!group.is_me && (
+            <View style={s.replyWrap}>
+              {!!sentFlash && <Text style={s.sentFlash}>{sentFlash}</Text>}
+              <View style={s.reactRow}>
+                {REACTIONS.map((r) => (
+                  <TouchableOpacity
+                    key={r}
+                    disabled={sending}
+                    onPress={() => sendReply({ reaction: r })}
+                    style={s.reactBtn}
+                  >
+                    <Text style={s.reactEmoji}>{r}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+              <View style={s.replyRow}>
+                <TextInput
+                  style={s.replyInput}
+                  value={replyText}
+                  onChangeText={setReplyText}
+                  placeholder={`Reply to ${group.name.split(" ")[0]}...`}
+                  placeholderTextColor="rgba(255,255,255,0.6)"
+                  maxLength={500}
+                  returnKeyType="send"
+                  editable={!sending}
+                  onFocus={() => setReplyFocused(true)}
+                  onBlur={() => setReplyFocused(false)}
+                  onSubmitEditing={() => {
+                    const t = replyText.trim();
+                    if (t) sendReply({ text: t });
+                  }}
+                />
+                <TouchableOpacity
+                  disabled={!canSend}
+                  onPress={() => sendReply({ text: replyText.trim() })}
+                  style={[s.sendBtn, !canSend && { opacity: 0.4 }]}
+                >
+                  {sending ? (
+                    <ActivityIndicator size="small" color="#fff" />
+                  ) : (
+                    <Ionicons name="send" size={18} color="#fff" />
+                  )}
                 </TouchableOpacity>
               </View>
-              {viewersLoading ? (
-                <ActivityIndicator style={{ margin: 24 }} />
-              ) : viewersError ? (
-                <TouchableOpacity onPress={openViewers}>
-                  <Text style={s.sheetEmpty}>Couldn't load. Tap to retry.</Text>
-                </TouchableOpacity>
-              ) : viewers.length === 0 ? (
-                <Text style={s.sheetEmpty}>No views yet</Text>
-              ) : (
-                <ScrollView style={{ maxHeight: 320 }}>
-                  {viewers.map((v) => (
-                    <View key={v.user_id} style={s.viewerRow}>
-                      <Avatar
-                        uri={v.avatar_url}
-                        cacheKey={v.avatar_key}
-                        letter={v.name?.charAt(0)?.toUpperCase() || "?"}
-                        size={40}
-                        bg="#4F46E5"
-                        fontSize={17}
-                      />
-                      <View style={{ flex: 1, marginLeft: 12 }}>
-                        <Text style={s.viewerName} numberOfLines={1}>
-                          {v.name}
-                        </Text>
-                        {!!v.viewed_at && (
-                          <Text style={s.viewerTime}>
-                            {ago(v.viewed_at)} · {clock(v.viewed_at)}
-                          </Text>
-                        )}
-                      </View>
-                    </View>
-                  ))}
-                </ScrollView>
-              )}
             </View>
-          </View>
-        )}
+          )}
+
+          {/* viewers sheet */}
+          {sheetOpen && (
+            <View style={s.sheetWrap}>
+              <Pressable
+                style={StyleSheet.absoluteFill}
+                onPress={() => setSheetOpen(false)}
+              />
+              <View style={s.sheet}>
+                <View style={s.sheetHead}>
+                  <Text style={s.sheetTitle}>Viewed by {viewers.length}</Text>
+                  <TouchableOpacity onPress={() => setSheetOpen(false)}>
+                    <Ionicons name="close" size={22} color="#0F172A" />
+                  </TouchableOpacity>
+                </View>
+                {viewersLoading ? (
+                  <ActivityIndicator style={{ margin: 24 }} />
+                ) : viewersError ? (
+                  <TouchableOpacity onPress={openViewers}>
+                    <Text style={s.sheetEmpty}>
+                      Couldn't load. Tap to retry.
+                    </Text>
+                  </TouchableOpacity>
+                ) : viewers.length === 0 ? (
+                  <Text style={s.sheetEmpty}>No views yet</Text>
+                ) : (
+                  <ScrollView style={{ maxHeight: 320 }}>
+                    {viewers.map((v) => (
+                      <View key={v.user_id} style={s.viewerRow}>
+                        <Avatar
+                          uri={v.avatar_url}
+                          cacheKey={v.avatar_key}
+                          letter={v.name?.charAt(0)?.toUpperCase() || "?"}
+                          size={40}
+                          bg="#4F46E5"
+                          fontSize={17}
+                        />
+                        <View style={{ flex: 1, marginLeft: 12 }}>
+                          <Text style={s.viewerName} numberOfLines={1}>
+                            {v.name}
+                          </Text>
+                          {!!v.viewed_at && (
+                            <Text style={s.viewerTime}>
+                              {ago(v.viewed_at)} · {clock(v.viewed_at)}
+                            </Text>
+                          )}
+                        </View>
+                      </View>
+                    ))}
+                  </ScrollView>
+                )}
+              </View>
+            </View>
+          )}
+        </KeyboardAvoidingView>
       </SafeAreaView>
     </Modal>
   );
@@ -464,6 +605,49 @@ const s = StyleSheet.create({
     paddingHorizontal: 20,
   },
   viewsText: { color: "#fff", fontWeight: "700", fontSize: 15 },
+
+  // reply + reactions
+  replyWrap: { paddingHorizontal: 12, paddingBottom: 10, paddingTop: 6 },
+  sentFlash: {
+    alignSelf: "center",
+    color: "#fff",
+    fontWeight: "700",
+    fontSize: 13,
+    backgroundColor: "rgba(255,255,255,0.18)",
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: 12,
+    marginBottom: 6,
+    overflow: "hidden",
+  },
+  reactRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    marginBottom: 8,
+  },
+  reactBtn: { padding: 6 },
+  reactEmoji: { fontSize: 26 },
+  replyRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  replyInput: {
+    flex: 1,
+    color: "#fff",
+    fontSize: 15,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 24,
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.5)",
+  },
+  sendBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: "#4F46E5",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+
+  // viewers sheet
   sheetWrap: {
     ...StyleSheet.absoluteFillObject,
     justifyContent: "flex-end",
