@@ -133,6 +133,7 @@ type Message = {
   attachment?: Attachment | null;
   reply_to?: ReplyRef | null;
   mentions?: MemberLite[];
+  read_by_other?: boolean;
 };
 
 type TeamInfo = { id: number; name: string };
@@ -1220,6 +1221,8 @@ export default function TeamChatScreen() {
 
         const newMsgs: Message[] = data.messages || [];
         const changed: Message[] = data.changed || [];
+        const readUpdates: { id: number; read: boolean }[] =
+          data.read_updates || [];
 
         if (initial) {
           hasMoreRef.current = !!data.has_more;
@@ -1228,7 +1231,8 @@ export default function TeamChatScreen() {
             : 0;
           setMessages(newMsgs);
           initialOkRef.current = true;
-        } else if (newMsgs.length || changed.length) {
+          // ✅ Change condition to also trigger if there are readUpdates
+        } else if (newMsgs.length || changed.length || readUpdates.length) {
           if (newMsgs.length) {
             lastIdRef.current = Math.max(
               lastIdRef.current,
@@ -1237,10 +1241,25 @@ export default function TeamChatScreen() {
           }
           setMessages((prev) => {
             let next = prev;
+
+            // 1. Apply edits/deletes
             if (changed.length) {
               const map = new Map(changed.map((m) => [m.id, m]));
               next = next.map((m) => map.get(m.id) ?? m);
             }
+
+            // 2. ✅ Apply Read Receipts (Turns ticks Blue)
+            if (readUpdates.length) {
+              const readMap = new Map(readUpdates.map((r) => [r.id, r.read]));
+              next = next.map((m) => {
+                if (readMap.has(m.id)) {
+                  return { ...m, read_by_other: readMap.get(m.id) };
+                }
+                return m;
+              });
+            }
+
+            // 3. Add new messages
             if (newMsgs.length) {
               const have = new Set(next.map((m) => m.id));
               const add = newMsgs.filter((m) => !have.has(m.id));
@@ -1332,10 +1351,23 @@ export default function TeamChatScreen() {
   useEffect(() => {
     if (!validTeamId) return;
     setActiveChatTeam(teamId);
+
+    // ✅ 1. Tell the server we opened the chat so it marks messages as READ
+    fetch(`${API_BASE}/teams/${teamId}/read`, {
+      method: "POST",
+      credentials: "include",
+    }).catch(() => {});
+
     const sub = AppState.addEventListener("change", (state) => {
       if (state === "active") {
         setActiveChatTeam(teamId);
         fetchMessages(!initialOkRef.current);
+
+        // ✅ 2. Also mark as read if they come back from the background
+        fetch(`${API_BASE}/teams/${teamId}/read`, {
+          method: "POST",
+          credentials: "include",
+        }).catch(() => {});
       } else {
         setActiveChatTeam(null);
         sendTypingStatus(false);
@@ -1889,9 +1921,40 @@ export default function TeamChatScreen() {
               </>
             )}
 
-            <Text style={[styles.bubbleTime, isMe && styles.bubbleTimeMe]}>
-              {timeText}
-            </Text>
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                alignSelf: "flex-end",
+                gap: 4,
+                marginTop: 4,
+              }}
+            >
+              <Text
+                style={[
+                  styles.bubbleTime,
+                  isMe && styles.bubbleTimeMe,
+                  { marginTop: 0 },
+                ]}
+              >
+                {timeText}
+              </Text>
+
+              {/* ✅ Only show ticks for your own messages */}
+              {isMe && !deleted && (
+                <Ionicons
+                  name={m.read_by_other ? "checkmark-done" : "checkmark"}
+                  size={14}
+                  color={
+                    m.read_by_other
+                      ? "#38BDF8"
+                      : isMe
+                        ? ON_ACCENT_MUTED
+                        : colors.textFaint
+                  }
+                />
+              )}
+            </View>
           </TouchableOpacity>
         </View>
       </View>
