@@ -229,31 +229,23 @@ function MainLayout() {
     }).length;
 
     if (localCount >= MAX_ACTIVE_STORIES) {
-      // confirm with the server so a stale local list never blocks a valid upload
-      setStoryBusy(true);
-      let full = false;
-      try {
-        const res = await fetch(`${API_BASE}/stories`, {
-          credentials: "include",
-        });
-        if (res.ok) {
-          const data = await res.json();
-          const mine = data.groups?.find(
-            (g: any) => Number(g.user_id) === Number(user?.id),
-          );
-          setMyStoryGroup(mine || null);
-          full = (mine?.stories?.length ?? 0) >= MAX_ACTIVE_STORIES;
-        }
-      } catch {}
-      setStoryBusy(false);
-
-      if (full) {
-        Alert.alert(
-          "Story limit reached",
-          `You can have up to ${MAX_ACTIVE_STORIES} active stories. Delete one or wait for it to expire (24 hours) before adding a new one.`,
-        );
-        return;
-      }
+      fetchMyStories(); // silent background refresh, no busy state
+      Alert.alert(
+        "Story limit reached",
+        `You can have up to ${MAX_ACTIVE_STORIES} active stories. Delete an old one to add a new story, or wait for it to expire (24 hours).`,
+        [
+          { text: "Cancel", style: "cancel" },
+          {
+            text: "View my stories",
+            onPress: () => {
+              // close the profile menu first, then open the viewer
+              setHeaderModalVisible(false);
+              setTimeout(() => setViewerOpen(true), 350);
+            },
+          },
+        ],
+      );
+      return;
     }
 
     setStoryBusy(true);
