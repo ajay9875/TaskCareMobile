@@ -1,11 +1,12 @@
 // app/teams/index.tsx
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
-import { useCallback, useEffect, useMemo, useState } from "react";
-import StoryViewer from "../../components/StoryViewer";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
+  Animated,
+  AppState,
   BackHandler,
   Modal,
   RefreshControl,
@@ -18,10 +19,11 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
+import Avatar from "../../components/Avatar";
+import StoryViewer from "../../components/StoryViewer";
 import { useAuth } from "../../context/AuthContext";
 import { useTheme } from "../../context/ThemeContext";
 import { useResponsive } from "../../hooks/useResponsive";
-import Avatar from "../../components/Avatar";
 
 const API_BASE = process.env.EXPO_PUBLIC_BASE_API;
 const MAX_TEAMS = 10;
@@ -64,16 +66,271 @@ function rankBadge(rank: number, isDark: boolean) {
   return { text: `#${rank}`, ...t.plain };
 }
 
+function buildRanked(list: any[] | undefined, mode: "daily" | "monthly") {
+  const active = (list ?? []).filter((i) => (i.steps ?? 0) > 0);
+  let lastKey = "";
+  let lastRank = 0;
+  return active.map((item, idx) => {
+    const key =
+      mode === "monthly"
+        ? `${item.first_places ?? 0}-${item.steps}`
+        : `${item.steps}`;
+    const rank = key === lastKey ? lastRank : idx + 1;
+    lastKey = key;
+    lastRank = rank;
+    return { ...item, rank };
+  });
+}
+
+function WinnerCard({
+  winner,
+  mode,
+  isDark,
+  ms,
+  bg,
+  children,
+}: {
+  winner: any;
+  mode: "daily" | "monthly";
+  isDark: boolean;
+  ms: (n: number, f?: number) => number;
+  bg: string;
+  children?: React.ReactNode;
+}) {
+  const pulse = useRef(new Animated.Value(1)).current;
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulse, {
+          toValue: 0.2,
+          duration: 800,
+          useNativeDriver: true,
+        }),
+        Animated.timing(pulse, {
+          toValue: 1,
+          duration: 800,
+          useNativeDriver: true,
+        }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [pulse]);
+
+  const gold = isDark ? "#FCD34D" : "#D97706";
+  const isMonthly = mode === "monthly";
+
+  return (
+    <View
+      style={{
+        backgroundColor: isDark ? "#2A1A05" : "#FFFBEB",
+        borderWidth: 1.5,
+        borderColor: isDark ? "#B45309" : "#FCD34D",
+        borderRadius: 20,
+        padding: 16,
+        marginBottom: 15,
+        overflow: "hidden",
+      }}
+    >
+      {/* Top strip */}
+      <View
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          justifyContent: "space-between",
+        }}
+      >
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+          <MaterialCommunityIcons name="trophy" size={ms(18)} color={gold} />
+          <Text
+            style={{
+              fontSize: ms(12),
+              fontWeight: "800",
+              letterSpacing: 1,
+              color: gold,
+            }}
+          >
+            {isMonthly ? "MONTH'S LEADER" : "WINNER OF THE DAY"}
+          </Text>
+        </View>
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 5,
+            backgroundColor: isDark ? "#064E3B" : "#DCFCE7",
+            paddingHorizontal: 8,
+            paddingVertical: 3,
+            borderRadius: 10,
+          }}
+        >
+          <Animated.View
+            style={{
+              width: 7,
+              height: 7,
+              borderRadius: 4,
+              backgroundColor: "#22C55E",
+              opacity: pulse,
+            }}
+          />
+          <Text
+            style={{
+              fontSize: ms(10),
+              fontWeight: "800",
+              color: isDark ? "#6EE7B7" : "#15803D",
+            }}
+          >
+            LIVE
+          </Text>
+        </View>
+      </View>
+
+      {/* Avatar + details */}
+      <View
+        style={{ flexDirection: "row", alignItems: "center", marginTop: 14 }}
+      >
+        <View>
+          <View
+            style={{
+              padding: 3,
+              borderRadius: 50,
+              borderWidth: 3,
+              borderColor: "#dcf77a",
+            }}
+          >
+            <Avatar
+              uri={winner.avatar_url}
+              cacheKey={winner.avatar_key}
+              letter={winner.name?.charAt(0)?.toUpperCase() || "?"}
+              size={64}
+              bg={bg}
+              fontSize={26}
+            />
+          </View>
+          <View
+            style={{
+              position: "absolute",
+              top: -10,
+              alignSelf: "center",
+              backgroundColor: gold,
+              borderRadius: 12,
+              padding: 3,
+            }}
+          >
+            <MaterialCommunityIcons
+              name="crown"
+              size={ms(14)}
+              color="#9900ffe3"
+            />
+          </View>
+        </View>
+
+        <View style={{ flex: 1, marginLeft: 14, minWidth: 0 }}>
+          <Text
+            style={{
+              fontSize: ms(19),
+              fontWeight: "800",
+              color: isDark ? "#F8FAFC" : "#0F172A",
+            }}
+            numberOfLines={1}
+          >
+            {winner.name}
+          </Text>
+          {!!winner.email && (
+            <Text
+              style={{
+                fontSize: ms(12),
+                color: isDark ? "#FCD34D" : "#B45309",
+                opacity: 0.85,
+                marginTop: 1,
+              }}
+              numberOfLines={1}
+            >
+              {winner.email}
+            </Text>
+          )}
+        </View>
+      </View>
+
+      {/* Stat pills */}
+      <View style={{ flexDirection: "row", gap: 8, marginTop: 14 }}>
+        <View
+          style={{
+            flex: 1,
+            alignItems: "center",
+            backgroundColor: isDark ? "rgba(255,255,255,0.06)" : "#FEF3C7",
+            borderRadius: 12,
+            paddingVertical: 8,
+          }}
+        >
+          <Text
+            style={{
+              fontSize: ms(17),
+              fontWeight: "800",
+              color: isDark ? "#FDE68A" : "#92400E",
+            }}
+          >
+            {(winner.steps ?? 0).toLocaleString()}
+          </Text>
+          <Text
+            style={{
+              fontSize: ms(10),
+              fontWeight: "700",
+              color: isDark ? "#94A3B8" : "#B45309",
+            }}
+          >
+            STEPS
+          </Text>
+        </View>
+        {isMonthly && winner.first_places != null && (
+          <View
+            style={{
+              flex: 1,
+              alignItems: "center",
+              backgroundColor: isDark ? "rgba(255,255,255,0.06)" : "#FEF3C7",
+              borderRadius: 12,
+              paddingVertical: 8,
+            }}
+          >
+            <Text
+              style={{
+                fontSize: ms(17),
+                fontWeight: "800",
+                color: isDark ? "#FDE68A" : "#92400E",
+              }}
+            >
+              🥇 {winner.first_places}
+            </Text>
+            <Text
+              style={{
+                fontSize: ms(10),
+                fontWeight: "700",
+                color: isDark ? "#94A3B8" : "#B45309",
+              }}
+            >
+              1ST-PLACE DAYS
+            </Text>
+          </View>
+        )}
+      </View>
+
+      {children}
+    </View>
+  );
+}
+
 export default function MyTeamScreen() {
   const [loading, setLoading] = useState(true);
   const [teams, setTeams] = useState<any[]>([]);
   const [selectedTeamId, setSelectedTeamId] = useState<number | null>(null);
 
-  // Theme
+  // ✅ NEW: Leaderboard State
+  const [leaderboard, setLeaderboard] = useState<any>(null);
+  const [viewMode, setViewMode] = useState<"daily" | "monthly">("daily");
+  const [loadingLeaderboard, setLoadingLeaderboard] = useState(false);
+
   const { theme } = useTheme();
   const isDark = theme === "dark";
-
-  // Responsive
   const { s, vs, ms, isSmallScreen } = useResponsive();
   const { width: windowWidth } = useWindowDimensions();
   const isNarrow = isSmallScreen || windowWidth < 390;
@@ -94,6 +351,53 @@ export default function MyTeamScreen() {
     const id = setInterval(() => setTick((t) => t + 1), 60_000);
     return () => clearInterval(id);
   }, []);
+
+  const refreshTeamsSilently = useCallback(async () => {
+    try {
+      const res = await fetch(`${API_BASE}/teams/my-teams`, {
+        credentials: "include",
+      });
+      const data = await res.json();
+      if (data.status === "success") setTeams(data.teams);
+    } catch {}
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!selectedTeamId) {
+        setLeaderboard(null);
+        return;
+      }
+      let cancelled = false;
+
+      const load = async (silent: boolean) => {
+        if (!silent) setLoadingLeaderboard(true);
+        try {
+          const res = await fetch(
+            `${API_BASE}/teams/${selectedTeamId}/leaderboard`,
+            { credentials: "include" },
+          );
+          const data = await res.json();
+          if (!cancelled && data.status === "success") setLeaderboard(data);
+        } catch {
+        } finally {
+          if (!cancelled && !silent) setLoadingLeaderboard(false);
+        }
+      };
+
+      load(false);
+      const id = setInterval(() => {
+        if (AppState.currentState !== "active") return;
+        load(true);
+        refreshTeamsSilently();
+      }, 15000);
+
+      return () => {
+        cancelled = true;
+        clearInterval(id);
+      };
+    }, [selectedTeamId, refreshTeamsSilently]),
+  );
 
   const [renameModalVisible, setRenameModalVisible] = useState(false);
   const [renameValue, setRenameValue] = useState("");
@@ -184,37 +488,65 @@ export default function MyTeamScreen() {
   }, []);
 
   const [storyGroups, setStoryGroups] = useState<any[]>([]);
-const [viewerOpen, setViewerOpen] = useState(false);
-const [viewerStart, setViewerStart] = useState(0);
+  const [viewerOpen, setViewerOpen] = useState(false);
+  const [viewerStart, setViewerStart] = useState(0);
 
-const loadStories = useCallback(async () => {
-  try {
-    const res = await fetch(`${API_BASE}/stories`, { credentials: "include" });
-    if (!res.ok) return;
-    const data = await res.json();
-    if (data.status === "success") {
-      setStoryGroups((data.groups ?? []).filter((g: any) => g.stories?.length));
+  const loadStories = useCallback(async () => {
+    try {
+      const res = await fetch(`${API_BASE}/stories`, {
+        credentials: "include",
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data.status === "success") {
+        setStoryGroups(
+          (data.groups ?? []).filter((g: any) => g.stories?.length),
+        );
+      }
+    } catch {
+      /* rings just won't show */
     }
-  } catch {
-    /* rings just won't show */
-  }
-}, []);
+  }, []);
 
-useFocusEffect(
-  useCallback(() => {
-    loadStories();
-  }, [loadStories]),
-);
+  useFocusEffect(
+    useCallback(() => {
+      loadStories();
+    }, [loadStories]),
+  );
 
-const storyIndexByUser = useMemo(() => {
-  const m = new Map<number, number>();
-  storyGroups.forEach((g, i) => m.set(Number(g.user_id), i));
-  return m;
-}, [storyGroups]);
+  const storyIndexByUser = useMemo(() => {
+    const m = new Map<number, number>();
+    storyGroups.forEach((g, i) => m.set(Number(g.user_id), i));
+    return m;
+  }, [storyGroups]);
 
   const activeTeam = useMemo(() => {
     return teams.find((t) => t.id === selectedTeamId) || null;
   }, [teams, selectedTeamId]);
+
+  const rankedList = useMemo(
+    () =>
+      buildRanked(
+        viewMode === "daily"
+          ? leaderboard?.daily_leaderboard
+          : leaderboard?.monthly_leaderboard,
+        viewMode,
+      ),
+    [leaderboard, viewMode],
+  );
+
+  const winnerId =
+    viewMode === "daily"
+      ? leaderboard?.daily_winner?.user_id
+      : leaderboard?.monthly_winner?.user_id;
+
+  const listItems = useMemo(
+    () =>
+      rankedList.filter(
+        (i) => winnerId == null || Number(i.user_id) !== Number(winnerId),
+      ),
+    [rankedList, winnerId],
+  );
 
   const sortedTeams = useMemo(() => {
     return [...teams].sort((a, b) => {
@@ -272,34 +604,6 @@ const storyIndexByUser = useMemo(() => {
     });
     return uniqueUsers.size;
   }
-
-  const rankMap = useMemo(() => {
-    const map = new Map<number, number>();
-    if (!activeTeam?.members) return map;
-    const bySteps = [...activeTeam.members].sort(
-      (a: any, b: any) => (b.steps_today ?? 0) - (a.steps_today ?? 0),
-    );
-    let currentRank = 0;
-    let previousSteps: number | null = null;
-    bySteps.forEach((m: any, index: number) => {
-      const steps = m.steps_today ?? 0;
-      if (previousSteps === null || steps !== previousSteps) {
-        currentRank = index + 1;
-      }
-      map.set(m.user_id, currentRank);
-      previousSteps = steps;
-    });
-    return map;
-  }, [activeTeam]);
-
-  const leaderboard = useMemo(() => {
-    if (!activeTeam?.members) return [];
-    return [...activeTeam.members].sort((a: any, b: any) => {
-      const diff = (b.steps_today ?? 0) - (a.steps_today ?? 0);
-      if (diff !== 0) return diff;
-      return a.user_id - b.user_id;
-    });
-  }, [activeTeam]);
 
   const colorForUser = (userId: number) => {
     const colors = [
@@ -555,6 +859,187 @@ const storyIndexByUser = useMemo(() => {
     }
   };
 
+  const buildMember = (item: any) => {
+    const isMe = Number(item.user_id) === Number(activeTeam?.current_user_id);
+    const rank = item.rank ?? 1;
+    const badge = rankBadge(rank, isDark);
+
+    const teamMemberInfo = activeTeam?.members?.find(
+      (m: any) => Number(m.user_id) === Number(item.user_id),
+    );
+    const isAdmin = isTeamAdmin(teamMemberInfo ?? item);
+    const signedIn = !!teamMemberInfo?.is_signed_in;
+    const online = isOnlineMember(teamMemberInfo ?? item);
+    const memberEmail = teamMemberInfo?.email || item.email || "";
+
+    const gIdx = storyIndexByUser.get(Number(item.user_id));
+    const group = gIdx !== undefined ? storyGroups[gIdx] : undefined;
+    const hasStory = !!group;
+    const unseen =
+      !!group &&
+      !group.is_me &&
+      (group.stories ?? []).some((x: any) => !x.seen);
+    const ringColor = !hasStory
+      ? "transparent"
+      : unseen
+        ? "#10B981"
+        : "#94A3B8";
+
+    const showCrown = !!activeTeam?.is_admin && !isMe && !isAdmin;
+    const showChat = !isMe;
+    const showTrash = !!activeTeam?.is_admin && !isMe && !isAdmin;
+    const showExit = isMe && !activeTeam?.is_admin;
+    const hasActions = showCrown || showChat || showTrash || showExit;
+
+    const openMemberHistory = () => {
+      if (!activeTeam?.is_admin && !isMe) {
+        Alert.alert(
+          "Private",
+          "Detailed history is only visible to the team admin.",
+        );
+        return;
+      }
+      router.push({
+        pathname: "/teams/member/[idx]",
+        params: { idx: String(item.user_id), team_id: String(activeTeam?.id) },
+      });
+    };
+
+    const crownBtn = showCrown ? (
+      <TouchableOpacity
+        key="crown"
+        style={[
+          styles.actionItem,
+          styles.makeAdminBtn,
+          isDark && { backgroundColor: "#0C4A6E" },
+        ]}
+        disabled={isTransferring}
+        onPress={() => handleTransferAdmin(item.user_id, item.name)}
+        activeOpacity={0.7}
+      >
+        <MaterialCommunityIcons
+          name="crown-outline"
+          size={ms(18)}
+          color={isDark ? "#38BDF8" : "#0284C7"}
+        />
+        <Text
+          style={[
+            styles.actionItemText,
+            { color: isDark ? "#38BDF8" : "#0284C7" },
+          ]}
+          numberOfLines={1}
+        >
+          Admin
+        </Text>
+      </TouchableOpacity>
+    ) : null;
+
+    const chatBtn = showChat ? (
+      <TouchableOpacity
+        key="chat"
+        style={[
+          styles.actionItem,
+          styles.dmBtn,
+          isDark && { backgroundColor: "#064E3B" },
+        ]}
+        onPress={() => startDM(item.user_id, item.name)}
+        activeOpacity={0.7}
+      >
+        <Ionicons
+          name="chatbubble-ellipses-outline"
+          size={ms(18)}
+          color="#10B981"
+        />
+        <Text
+          style={[styles.actionItemText, { color: "#10B981" }]}
+          numberOfLines={1}
+        >
+          Message
+        </Text>
+      </TouchableOpacity>
+    ) : null;
+
+    const trashBtn = showTrash ? (
+      <TouchableOpacity
+        key="trash"
+        style={[
+          styles.actionItem,
+          styles.trashBtn,
+          isDark && { backgroundColor: "#450A0A" },
+        ]}
+        onPress={() => openDeleteModal(item.user_id, item.name)}
+        activeOpacity={0.7}
+      >
+        <Ionicons name="trash-outline" size={ms(18)} color="#DC2626" />
+        <Text
+          style={[styles.actionItemText, { color: "#DC2626" }]}
+          numberOfLines={1}
+        >
+          Remove
+        </Text>
+      </TouchableOpacity>
+    ) : null;
+
+    const exitBtn = showExit ? (
+      <TouchableOpacity
+        key="exit"
+        style={[
+          styles.actionItem,
+          styles.exitBtn,
+          isDark && { backgroundColor: "#431407" },
+        ]}
+        onPress={() => {
+          setLeaveConfirmText("");
+          setLeaveModalVisible(true);
+        }}
+        activeOpacity={0.7}
+      >
+        <Ionicons name="exit-outline" size={ms(18)} color="#EA580C" />
+        <Text
+          style={[styles.actionItemText, { color: "#EA580C" }]}
+          numberOfLines={1}
+        >
+          Leave Team
+        </Text>
+      </TouchableOpacity>
+    ) : null;
+
+    const statusRow = (
+      <View style={styles.statusRow}>
+        <Text style={[styles.memberStatus, isDark && { color: "#94A3B8" }]}>
+          {signedIn ? "🟢 Signed In" : "⚪ Signed Out"}
+        </Text>
+        <Text style={[styles.memberStatus, isDark && { color: "#94A3B8" }]}>
+          {online ? "🟢 Online" : "⚪ Offline"}
+        </Text>
+      </View>
+    );
+
+    const actionsRow = hasActions ? (
+      <View
+        style={[styles.actionsRow, isDark && { borderTopColor: "#334155" }]}
+      >
+        {crownBtn}
+        {chatBtn}
+        {trashBtn}
+        {exitBtn}
+      </View>
+    ) : null;
+
+    return {
+      isMe,
+      badge,
+      isAdmin,
+      memberEmail,
+      gIdx,
+      hasStory,
+      ringColor,
+      openMemberHistory,
+      statusRow,
+      actionsRow,
+    };
+  };
+
   if (fetchError && teams.length === 0) {
     return (
       <View
@@ -679,26 +1164,26 @@ const storyIndexByUser = useMemo(() => {
         />
       }
     >
-    <View style={styles.topLinksRow}>
-      <TouchableOpacity
-        style={[styles.topLink, { backgroundColor: "#10B981" }]}
-        onPress={() => router.push("/chats")}
-        activeOpacity={0.8}
-      >
-        <Ionicons name="chatbubbles-outline" size={ms(18)} color="#fff" />
-        <Text style={styles.topLinkText}>My Chats</Text>
-      </TouchableOpacity>
+      <View style={styles.topLinksRow}>
+        <TouchableOpacity
+          style={[styles.topLink, { backgroundColor: "#10B981" }]}
+          onPress={() => router.push("/chats")}
+          activeOpacity={0.8}
+        >
+          <Ionicons name="chatbubbles-outline" size={ms(18)} color="#fff" />
+          <Text style={styles.topLinkText}>My Chats</Text>
+        </TouchableOpacity>
 
-      <TouchableOpacity
-        style={[styles.topLink, { backgroundColor: "#DB2777" }]}
-        onPress={() => router.push("/reels")}
-        activeOpacity={0.8}
-      >
-        <Ionicons name="play-circle-outline" size={ms(18)} color="#fff" />
-        <Text style={styles.topLinkText}>Reels</Text>
-      </TouchableOpacity>
-    </View>
-      
+        <TouchableOpacity
+          style={[styles.topLink, { backgroundColor: "#DB2777" }]}
+          onPress={() => router.push("/reels")}
+          activeOpacity={0.8}
+        >
+          <Ionicons name="play-circle-outline" size={ms(18)} color="#fff" />
+          <Text style={styles.topLinkText}>Reels</Text>
+        </TouchableOpacity>
+      </View>
+
       <View style={styles.switcherContainer}>
         <ScrollView
           horizontal
@@ -1155,7 +1640,6 @@ const storyIndexByUser = useMemo(() => {
       ) : (
         <>
           <View style={styles.teamHeader}>
-            {/* Name (left) + Code (right) on the same row */}
             <View style={styles.teamTitleRow}>
               <View style={styles.teamNameWrap}>
                 <Text
@@ -1203,7 +1687,6 @@ const storyIndexByUser = useMemo(() => {
               )}
             </View>
 
-            {/* Action buttons: equal width, full row */}
             <View style={styles.teamActions}>
               <TouchableOpacity
                 style={[styles.actionBtn, { backgroundColor: "#0284C7" }]}
@@ -1250,301 +1733,550 @@ const storyIndexByUser = useMemo(() => {
             </View>
           </View>
 
-          <Text style={[styles.subtitle, isDark && { color: "#94A3B8" }]}>
-            Leaderboard
-          </Text>
+          {/* ✅ Toggle Buttons */}
+          <View
+            style={{ flexDirection: "row", marginBottom: 15, marginTop: 10 }}
+          >
+            <TouchableOpacity
+              onPress={() => setViewMode("daily")}
+              style={{
+                marginRight: 15,
+                paddingBottom: 5,
+                borderBottomWidth: viewMode === "daily" ? 2 : 0,
+                borderBottomColor: "#4F46E5",
+              }}
+            >
+              <Text
+                style={{
+                  fontSize: ms(16),
+                  fontWeight: viewMode === "daily" ? "800" : "600",
+                  color: isDark
+                    ? viewMode === "daily"
+                      ? "#F8FAFC"
+                      : "#94A3B8"
+                    : viewMode === "daily"
+                      ? "#0F172A"
+                      : "#64748B",
+                }}
+              >
+                Today
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              onPress={() => setViewMode("monthly")}
+              style={{
+                paddingBottom: 5,
+                borderBottomWidth: viewMode === "monthly" ? 2 : 0,
+                borderBottomColor: "#4F46E5",
+              }}
+            >
+              <Text
+                style={{
+                  fontSize: ms(16),
+                  fontWeight: viewMode === "monthly" ? "800" : "600",
+                  color: isDark
+                    ? viewMode === "monthly"
+                      ? "#F8FAFC"
+                      : "#94A3B8"
+                    : viewMode === "monthly"
+                      ? "#0F172A"
+                      : "#64748B",
+                }}
+              >
+                This Month
+              </Text>
+            </TouchableOpacity>
+          </View>
 
-          <View style={{ paddingBottom: 20 }}>
-            {leaderboard.map((item: any) => {
-              const isMe =
-                Number(item.user_id) === Number(activeTeam.current_user_id);
-              const rank = rankMap.get(item.user_id) ?? 0;
-              const badge = rank > 0 ? rankBadge(rank, isDark) : null;
-              const isAdmin = isTeamAdmin(item);
-
-              const gIdx = storyIndexByUser.get(Number(item.user_id));
-              const hasStory = gIdx !== undefined;
-              const unseen =
-                hasStory &&
-                !storyGroups[gIdx!].is_me &&
-                storyGroups[gIdx!].stories.some((x: any) => !x.seen);
-              const ringColor = !hasStory ? "transparent" : unseen ? "#10B981" : "#94A3B8";
-
-              const showCrown = activeTeam.is_admin && !isMe && !isAdmin;
-              const showChat = !isMe;
-              const showTrash = activeTeam.is_admin && !isMe && !isAdmin;
-              const showExit = isMe && !activeTeam.is_admin;
-              const hasActions = showCrown || showChat || showTrash || showExit;
-
-              const openMemberHistory = () => {
-                if (!activeTeam.is_admin && !isMe) {
-                  Alert.alert(
-                    "Private",
-                    "Detailed history is only visible to the team admin.",
-                  );
-                  return;
-                }
-                router.push({
-                  pathname: "/teams/member/[idx]",
-                  params: {
-                    idx: String(item.user_id),
-                    team_id: String(activeTeam.id),
-                  },
-                });
-              };
-
-const crownBtn = showCrown ? (
-  <TouchableOpacity
-    key="crown"
-    style={[styles.actionItem, styles.makeAdminBtn, isDark && { backgroundColor: "#0C4A6E" }]}
-    disabled={isTransferring}
-    onPress={() => handleTransferAdmin(item.user_id, item.name)}
-    activeOpacity={0.7}
-  >
-    <MaterialCommunityIcons name="crown-outline" size={ms(18)} color={isDark ? "#38BDF8" : "#0284C7"} />
-    <Text style={[styles.actionItemText, { color: isDark ? "#38BDF8" : "#0284C7" }]} numberOfLines={1}>
-      Make Admin
-    </Text>
-  </TouchableOpacity>
-) : null;
-
-const chatBtn = showChat ? (
-  <TouchableOpacity
-    key="chat"
-    style={[styles.actionItem, styles.dmBtn, isDark && { backgroundColor: "#064E3B" }]}
-    onPress={() => startDM(item.user_id, item.name)}
-    activeOpacity={0.7}
-  >
-    <Ionicons name="chatbubble-ellipses-outline" size={ms(18)} color="#10B981" />
-    <Text style={[styles.actionItemText, { color: "#10B981" }]} numberOfLines={1}>
-      Message
-    </Text>
-  </TouchableOpacity>
-) : null;
-
-const trashBtn = showTrash ? (
-  <TouchableOpacity
-    key="trash"
-    style={[styles.actionItem, styles.trashBtn, isDark && { backgroundColor: "#450A0A" }]}
-    onPress={() => openDeleteModal(item.user_id, item.name)}
-    activeOpacity={0.7}
-  >
-    <Ionicons name="trash-outline" size={ms(18)} color="#DC2626" />
-    <Text style={[styles.actionItemText, { color: "#DC2626" }]} numberOfLines={1}>
-      Remove
-    </Text>
-  </TouchableOpacity>
-) : null;
-
-const exitBtn = showExit ? (
-  <TouchableOpacity
-    key="exit"
-    style={[styles.actionItem, styles.exitBtn, isDark && { backgroundColor: "#431407" }]}
-    onPress={() => {
-      setLeaveConfirmText("");
-      setLeaveModalVisible(true);
-    }}
-    activeOpacity={0.7}
-  >
-    <Ionicons name="exit-outline" size={ms(18)} color="#EA580C" />
-    <Text style={[styles.actionItemText, { color: "#EA580C" }]} numberOfLines={1}>
-      Leave Team
-    </Text>
-  </TouchableOpacity>
-) : null;
-              return (
-                <View
-                  key={item.user_id}
-                  style={[
-                    styles.row,
-                    isDark && {
-                      backgroundColor: "#1E293B",
-                      borderColor: "#334155",
-                    },
-                    isMe && styles.rowMe,
-                    isMe && isDark && { borderColor: "#6366F1" },
-                  ]}
-                >
-                  {/* Top: info (+ side actions on wide screens) + chevron */}
-                  <View style={styles.rowTop}>
-                    <TouchableOpacity
-                      style={styles.rowBody}
-                      activeOpacity={0.7}
-                      onPress={openMemberHistory}
-                    >
-                  <TouchableOpacity
-                    activeOpacity={0.8}
-                    disabled={!hasStory}
-                    onPress={() => {
-                      setViewerStart(gIdx!);
-                      setViewerOpen(true);
-                    }}
-                    style={{ marginRight: 8 }}
+          {/* ✅ Winner Banner */}
+          {loadingLeaderboard ? (
+            <ActivityIndicator
+              size="large"
+              color="#4F46E5"
+              style={{ marginVertical: 20 }}
+            />
+          ) : (
+            <>
+              {(() => {
+                const w =
+                  viewMode === "daily"
+                    ? leaderboard?.daily_winner
+                    : leaderboard?.monthly_winner;
+                if (!w) return null;
+                const wm = buildMember(w);
+                return (
+                  <WinnerCard
+                    winner={w}
+                    mode={viewMode}
+                    isDark={isDark}
+                    ms={ms}
+                    bg={colorForUser(w.user_id)}
                   >
-                    <View
-                      style={{
-                        padding: 1.5,
-                        borderRadius: 40,
-                        borderWidth: 2.5,
-                        borderColor: ringColor,
-                      }}
-                    >
-                      <Avatar
-                        uri={item.avatar_url}
-                        cacheKey={item.avatar_key}
-                        letter={item.name?.charAt(0)?.toUpperCase() || "?"}
-                        size={46}
-                        bg={colorForUser(item.user_id)}
-                        fontSize={20}
-                      />
+                    <View style={{ marginTop: 12 }}>
+                      {wm.statusRow}
+                      {wm.actionsRow}
                     </View>
-                  </TouchableOpacity>
+                  </WinnerCard>
+                );
+              })()}
 
-                      <View style={styles.rowText}>
-                        <View style={styles.nameRow}>
-                          <Text
-                            style={[
-                              styles.memberName,
-                              isDark && { color: "#F8FAFC" },
-                            ]}
-                            numberOfLines={1}
-                          >
-                            {item.name}
-                          </Text>
+              {listItems.length > 0 && (
+                <Text style={[styles.subtitle, isDark && { color: "#94A3B8" }]}>
+                  {viewMode === "daily"
+                    ? "Today's Leaderboard"
+                    : "Monthly Leaderboard"}
+                </Text>
+              )}
 
-                          {isAdmin && (
-                            <View
-                              style={[
-                                styles.adminLabel,
-                                isDark && { backgroundColor: "#422006" },
-                              ]}
-                            >
-                              <MaterialCommunityIcons
-                                name="crown"
-                                size={ms(13)}
-                                color={isDark ? "#FCD34D" : "#D97706"}
-                              />
-                              <Text
-                                style={[
-                                  styles.adminLabelText,
-                                  isDark && { color: "#FCD34D" },
-                                ]}
-                              >
-                                Admin
-                              </Text>
-                            </View>
-                          )}
+              {rankedList.length === 0 && (
+                <View
+                  style={{
+                    alignItems: "center",
+                    padding: 24,
+                    borderRadius: 16,
+                    borderWidth: 1,
+                    borderStyle: "dashed",
+                    borderColor: isDark ? "#334155" : "#CBD5E1",
+                    backgroundColor: isDark ? "#1E293B" : "#fff",
+                    marginBottom: 20,
+                  }}
+                >
+                  <MaterialCommunityIcons
+                    name="walk"
+                    size={ms(44)}
+                    color={isDark ? "#64748B" : "#94A3B8"}
+                  />
+                  <Text
+                    style={{
+                      fontSize: ms(16),
+                      fontWeight: "800",
+                      marginTop: 10,
+                      color: isDark ? "#F8FAFC" : "#0F172A",
+                    }}
+                  >
+                    No steps logged yet
+                  </Text>
+                  <Text
+                    style={{
+                      fontSize: ms(13),
+                      textAlign: "center",
+                      lineHeight: ms(19),
+                      marginTop: 6,
+                      color: isDark ? "#94A3B8" : "#64748B",
+                    }}
+                  >
+                    Go to the Steps tab and walk 10–20 steps, or wait for
+                    another member to log steps. The leaderboard will appear
+                    here.
+                  </Text>
+                </View>
+              )}
 
-                          {isMe && (
-                            <View
-                              style={[
-                                styles.youLabel,
-                                isDark && { backgroundColor: "#064E3B" },
-                              ]}
-                            >
-                              <Text
-                                style={[
-                                  styles.youLabelText,
-                                  isDark && { color: "#6EE7B7" },
-                                ]}
-                              >
-                                You
-                              </Text>
-                            </View>
-                          )}
-                        </View>
+              {/* ✅ Leaderboard List */}
+              <View style={{ paddingBottom: 20 }}>
+                {listItems.map((item: any) => {
+                  const isMe =
+                    Number(item.user_id) === Number(activeTeam.current_user_id);
+                  const rank = item.rank;
+                  const badge = rankBadge(rank, isDark);
 
-                        <View style={styles.stepsWrap}>
-                          {badge && (
-                            <View
-                              style={[
-                                styles.userRankBadge,
-                                {
-                                  backgroundColor: badge.bg,
-                                  borderColor: badge.border,
-                                },
-                              ]}
-                            >
-                              <Text
-                                style={[
-                                  styles.userRankText,
-                                  { color: badge.color },
-                                ]}
-                              >
-                                {badge.text}
-                              </Text>
-                            </View>
-                          )}
-                          <View style={styles.stepsInline}>
-                            <Text
-                              style={[
-                                styles.stepsNumber,
-                                isDark && { color: "#F8FAFC" },
-                              ]}
-                            >
-                              {(item.steps_today ?? 0).toLocaleString()}
-                            </Text>
-                            <Text
-                              style={[
-                                styles.stepsLabel,
-                                isDark && { color: "#94A3B8" },
-                              ]}
-                            >
-                              {" "}
-                              steps
-                            </Text>
-                          </View>
-                        </View>
+                  // 1️⃣ Find the row from activeTeam.members FIRST
+                  const teamMemberInfo = activeTeam?.members?.find(
+                    (m: any) => Number(m.user_id) === Number(item.user_id),
+                  );
 
-                        <View style={styles.statusRow}>
-                          <Text
-                            style={[
-                              styles.memberStatus,
-                              isDark && { color: "#94A3B8" },
-                            ]}
-                          >
-                            {item.is_signed_in
-                              ? "🟢 Signed In"
-                              : "⚪ Signed Out"}
-                          </Text>
-                          <Text
-                            style={[
-                              styles.memberStatus,
-                              isDark && { color: "#94A3B8" },
-                            ]}
-                          >
-                            {isOnlineMember(item) ? "🟢 Online" : "⚪ Offline"}
-                          </Text>
-                        </View>
-                      </View>
-                    </TouchableOpacity>
+                  // 2️⃣ Now derive everything else from it
+                  const isAdmin = isTeamAdmin(teamMemberInfo ?? item);
+                  const signedIn = !!teamMemberInfo?.is_signed_in;
+                  const online = isOnlineMember(teamMemberInfo ?? item);
+                  const memberEmail = teamMemberInfo?.email || item.email || "";
 
+                  const gIdx = storyIndexByUser.get(Number(item.user_id));
+                  const hasStory = gIdx !== undefined;
+                  const unseen =
+                    hasStory &&
+                    !storyGroups[gIdx!].is_me &&
+                    storyGroups[gIdx!].stories.some((x: any) => !x.seen);
+                  const ringColor = !hasStory
+                    ? "transparent"
+                    : unseen
+                      ? "#10B981"
+                      : "#94A3B8";
+
+                  const showCrown = activeTeam.is_admin && !isMe && !isAdmin;
+                  const showChat = !isMe;
+                  const showTrash = activeTeam.is_admin && !isMe && !isAdmin;
+                  const showExit = isMe && !activeTeam.is_admin;
+                  const hasActions =
+                    showCrown || showChat || showTrash || showExit;
+
+                  const openMemberHistory = () => {
+                    if (!activeTeam.is_admin && !isMe) {
+                      Alert.alert(
+                        "Private",
+                        "Detailed history is only visible to the team admin.",
+                      );
+                      return;
+                    }
+                    router.push({
+                      pathname: "/teams/member/[idx]",
+                      params: {
+                        idx: String(item.user_id),
+                        team_id: String(activeTeam.id),
+                      },
+                    });
+                  };
+
+                  const crownBtn = showCrown ? (
                     <TouchableOpacity
-                      onPress={openMemberHistory}
-                      activeOpacity={0.6}
-                      hitSlop={8}
+                      key="crown"
+                      style={[
+                        styles.actionItem,
+                        styles.makeAdminBtn,
+                        isDark && { backgroundColor: "#0C4A6E" },
+                      ]}
+                      disabled={isTransferring}
+                      onPress={() =>
+                        handleTransferAdmin(item.user_id, item.name)
+                      }
+                      activeOpacity={0.7}
+                    >
+                      <MaterialCommunityIcons
+                        name="crown-outline"
+                        size={ms(18)}
+                        color={isDark ? "#38BDF8" : "#0284C7"}
+                      />
+                      <Text
+                        style={[
+                          styles.actionItemText,
+                          { color: isDark ? "#38BDF8" : "#0284C7" },
+                        ]}
+                        numberOfLines={1}
+                      >
+                        Make Admin
+                      </Text>
+                    </TouchableOpacity>
+                  ) : null;
+
+                  const chatBtn = showChat ? (
+                    <TouchableOpacity
+                      key="chat"
+                      style={[
+                        styles.actionItem,
+                        styles.dmBtn,
+                        isDark && { backgroundColor: "#064E3B" },
+                      ]}
+                      onPress={() => startDM(item.user_id, item.name)}
+                      activeOpacity={0.7}
                     >
                       <Ionicons
-                        name="chevron-forward"
-                        size={ms(22)}
-                        color={isDark ? "#475569" : "#94A3B8"}
+                        name="chatbubble-ellipses-outline"
+                        size={ms(18)}
+                        color="#10B981"
                       />
+                      <Text
+                        style={[styles.actionItemText, { color: "#10B981" }]}
+                        numberOfLines={1}
+                      >
+                        Message
+                      </Text>
                     </TouchableOpacity>
-                  </View>
+                  ) : null;
 
-                  {/* Narrow screens: all actions on their own row below */}
-                  {hasActions && (
-                    <View style={[styles.actionsRow, isDark && { borderTopColor: "#334155" }]}>
-                      {crownBtn}
-                      {chatBtn}
-                      {trashBtn}
-                      {exitBtn}
+                  const trashBtn = showTrash ? (
+                    <TouchableOpacity
+                      key="trash"
+                      style={[
+                        styles.actionItem,
+                        styles.trashBtn,
+                        isDark && { backgroundColor: "#450A0A" },
+                      ]}
+                      onPress={() => openDeleteModal(item.user_id, item.name)}
+                      activeOpacity={0.7}
+                    >
+                      <Ionicons
+                        name="trash-outline"
+                        size={ms(18)}
+                        color="#DC2626"
+                      />
+                      <Text
+                        style={[styles.actionItemText, { color: "#DC2626" }]}
+                        numberOfLines={1}
+                      >
+                        Remove
+                      </Text>
+                    </TouchableOpacity>
+                  ) : null;
+
+                  const exitBtn = showExit ? (
+                    <TouchableOpacity
+                      key="exit"
+                      style={[
+                        styles.actionItem,
+                        styles.exitBtn,
+                        isDark && { backgroundColor: "#431407" },
+                      ]}
+                      onPress={() => {
+                        setLeaveConfirmText("");
+                        setLeaveModalVisible(true);
+                      }}
+                      activeOpacity={0.7}
+                    >
+                      <Ionicons
+                        name="exit-outline"
+                        size={ms(18)}
+                        color="#EA580C"
+                      />
+                      <Text
+                        style={[styles.actionItemText, { color: "#EA580C" }]}
+                        numberOfLines={1}
+                      >
+                        Leave Team
+                      </Text>
+                    </TouchableOpacity>
+                  ) : null;
+
+                  return (
+                    <View
+                      key={item.user_id}
+                      style={[
+                        styles.row,
+                        isDark && {
+                          backgroundColor: "#1E293B",
+                          borderColor: "#334155",
+                        },
+                        isMe && styles.rowMe,
+                        isMe && isDark && { borderColor: "#6366F1" },
+                      ]}
+                    >
+                      <View style={styles.rowTop}>
+                        <TouchableOpacity
+                          style={styles.rowBody}
+                          activeOpacity={0.7}
+                          onPress={openMemberHistory}
+                        >
+                          <TouchableOpacity
+                            activeOpacity={0.8}
+                            disabled={!hasStory}
+                            onPress={() => {
+                              setViewerStart(gIdx!);
+                              setViewerOpen(true);
+                            }}
+                            style={{ marginRight: 8 }}
+                          >
+                            <View
+                              style={{
+                                padding: 1.5,
+                                borderRadius: 40,
+                                borderWidth: 2.5,
+                                borderColor: ringColor,
+                              }}
+                            >
+                              <Avatar
+                                uri={item.avatar_url}
+                                cacheKey={item.avatar_key}
+                                letter={
+                                  item.name?.charAt(0)?.toUpperCase() || "?"
+                                }
+                                size={46}
+                                bg={colorForUser(item.user_id)}
+                                fontSize={20}
+                              />
+                            </View>
+                          </TouchableOpacity>
+
+                          <View style={styles.rowText}>
+                            <View style={styles.nameRow}>
+                              <Text
+                                style={[
+                                  styles.memberName,
+                                  isDark && { color: "#F8FAFC" },
+                                ]}
+                                numberOfLines={1}
+                              >
+                                {item.name}
+                              </Text>
+                              {isAdmin && (
+                                <View
+                                  style={[
+                                    styles.adminLabel,
+                                    isDark && { backgroundColor: "#422006" },
+                                  ]}
+                                >
+                                  <MaterialCommunityIcons
+                                    name="crown"
+                                    size={ms(13)}
+                                    color={isDark ? "#FCD34D" : "#D97706"}
+                                  />
+                                  <Text
+                                    style={[
+                                      styles.adminLabelText,
+                                      isDark && { color: "#FCD34D" },
+                                    ]}
+                                  >
+                                    Admin
+                                  </Text>
+                                </View>
+                              )}
+                              {isMe && (
+                                <View
+                                  style={[
+                                    styles.youLabel,
+                                    isDark && { backgroundColor: "#064E3B" },
+                                  ]}
+                                >
+                                  <Text
+                                    style={[
+                                      styles.youLabelText,
+                                      isDark && { color: "#6EE7B7" },
+                                    ]}
+                                  >
+                                    You
+                                  </Text>
+                                </View>
+                              )}
+                            </View>
+
+                            {!!memberEmail && (
+                              <Text
+                                style={{
+                                  fontSize: ms(12),
+                                  color: isDark ? "#94A3B8" : "#64748B",
+                                  marginTop: 2,
+                                }}
+                                numberOfLines={1}
+                              >
+                                {memberEmail}
+                              </Text>
+                            )}
+
+                            <View style={styles.stepsWrap}>
+                              {badge && (
+                                <View
+                                  style={[
+                                    styles.userRankBadge,
+                                    {
+                                      backgroundColor: badge.bg,
+                                      borderColor: badge.border,
+                                    },
+                                  ]}
+                                >
+                                  <Text
+                                    style={[
+                                      styles.userRankText,
+                                      { color: badge.color },
+                                    ]}
+                                  >
+                                    {badge.text}
+                                  </Text>
+                                </View>
+                              )}
+                              <View style={styles.stepsInline}>
+                                {/* ✅ Changed from steps_today to steps */}
+                                <Text
+                                  style={[
+                                    styles.stepsNumber,
+                                    isDark && { color: "#F8FAFC" },
+                                  ]}
+                                >
+                                  {(item.steps ?? 0).toLocaleString()}
+                                </Text>
+                                <Text
+                                  style={[
+                                    styles.stepsLabel,
+                                    isDark && { color: "#94A3B8" },
+                                  ]}
+                                >
+                                  {" "}
+                                  steps
+                                </Text>
+                              </View>
+                            </View>
+
+                            <View style={styles.statusRow}>
+                              <Text
+                                style={[
+                                  styles.memberStatus,
+                                  isDark && { color: "#94A3B8" },
+                                ]}
+                              >
+                                {signedIn ? "🟢 Signed In" : "⚪ Signed Out"}
+                              </Text>
+                              <Text
+                                style={[
+                                  styles.memberStatus,
+                                  isDark && { color: "#94A3B8" },
+                                ]}
+                              >
+                                {online ? "🟢 Online" : "⚪ Offline"}
+                              </Text>
+                            </View>
+
+                            {viewMode === "monthly" && (
+                              <View
+                                style={{
+                                  alignSelf: "flex-start",
+                                  flexDirection: "row",
+                                  alignItems: "center",
+                                  gap: 4,
+                                  backgroundColor: isDark
+                                    ? "#422006"
+                                    : "#FEF3C7",
+                                  borderRadius: 8,
+                                  paddingHorizontal: 8,
+                                  paddingVertical: 2,
+                                }}
+                              >
+                                <Text style={{ fontSize: ms(11) }}>🥇</Text>
+                                <Text
+                                  style={{
+                                    fontSize: ms(11),
+                                    fontWeight: "800",
+                                    color: isDark ? "#FDE68A" : "#92400E",
+                                  }}
+                                >
+                                  {item.first_places ?? 0} 1st-place{" "}
+                                  {(item.first_places ?? 0) === 1
+                                    ? "day"
+                                    : "days"}
+                                </Text>
+                              </View>
+                            )}
+                          </View>
+                        </TouchableOpacity>
+
+                        <TouchableOpacity
+                          onPress={openMemberHistory}
+                          activeOpacity={0.6}
+                          hitSlop={8}
+                        >
+                          <Ionicons
+                            name="chevron-forward"
+                            size={ms(22)}
+                            color={isDark ? "#475569" : "#94A3B8"}
+                          />
+                        </TouchableOpacity>
+                      </View>
+
+                      {hasActions && (
+                        <View
+                          style={[
+                            styles.actionsRow,
+                            isDark && { borderTopColor: "#334155" },
+                          ]}
+                        >
+                          {crownBtn}
+                          {chatBtn}
+                          {trashBtn}
+                          {exitBtn}
+                        </View>
+                      )}
                     </View>
-                  )}
-                </View>
-              );
-            })}
-          </View>
+                  );
+                })}
+              </View>
+            </>
+          )}
 
           {activeTeam.is_admin && (
             <TouchableOpacity
@@ -1938,6 +2670,7 @@ const exitBtn = showExit ? (
           </View>
         </View>
       </Modal>
+
       <StoryViewer
         visible={viewerOpen}
         groups={storyGroups}
@@ -1958,6 +2691,16 @@ function createStyles(r: {
   const BTN = Math.max(30, s(30));
 
   return StyleSheet.create({
+    winnerCard: {
+      flexDirection: "row",
+      alignItems: "center",
+      backgroundColor: "#FEF3C7",
+      borderWidth: 1,
+      borderColor: "#FCD34D",
+      borderRadius: 16,
+      padding: 16,
+      marginBottom: 15,
+    },
     /* ---------- Team header ---------- */
     teamHeader: { marginTop: 4, marginBottom: 4 },
     teamTitleRow: {
@@ -2074,8 +2817,7 @@ function createStyles(r: {
     statusRow: {
       flexDirection: "row",
       alignItems: "center",
-      gap: s(8),
-      marginTop: 4,
+      gap: s(10),
       flexWrap: "wrap",
     },
     stepsWrap: {

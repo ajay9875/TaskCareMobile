@@ -917,6 +917,9 @@ export default function TeamChatScreen() {
   const id = Array.isArray(raw) ? raw[0] : raw;
   const name = Array.isArray(params.name) ? params.name[0] : params.name;
 
+  const REACTIONS = ["❤️", "😂", "😮", "😢", "👏", "🔥"];
+  const [reactionMsg, setReactionMsg] = useState<Message | null>(null);
+
   // Extract avatar params
   const initialAvatarUrl = Array.isArray(params.avatar_url)
     ? params.avatar_url[0]
@@ -1521,6 +1524,47 @@ export default function TeamChatScreen() {
       const { title, body } = describeError(e);
       Alert.alert(title, body);
     } finally {
+      setSending(false);
+    }
+  };
+
+  const sendReaction = async (target: Message, emoji: string) => {
+    if (sending) return;
+    setSending(true);
+    try {
+      const res = await fetch(`${API_BASE}/teams/${teamId}/messages`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({
+          body: emoji,
+          reply_to_id: target.id,
+          mentions: [],
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.message) {
+        const m = data.message as Message;
+        if (m.id > lastIdRef.current) lastIdRef.current = m.id;
+        nearBottomRef.current = true;
+        setNewCount(0);
+        setMessages((prev) =>
+          prev.some((x) => x.id === m.id) ? prev : [...prev, m],
+        );
+        setTimeout(() => scrollToBottom(true), 60);
+      } else {
+        Alert.alert(
+          "Couldn't react",
+          data.error || `Failed to send (HTTP ${res.status})`,
+        );
+      }
+    } catch (e: any) {
+      const { title, body } = describeError(e);
+      Alert.alert(title, body);
+    } finally {
+      // Clear the temporary reply/input we set
+      setReplyTo(null);
+      setInput("");
       setSending(false);
     }
   };
@@ -2322,14 +2366,35 @@ export default function TeamChatScreen() {
               {actionMsg && (
                 <>
                   <SheetRow
+                    icon="happy-outline"
+                    label="React"
+                    styles={styles}
+                    iconColor={colors.sheetText}
+                    onPress={() => {
+                      setReactionMsg(actionMsg);
+                      setActionMsg(null);
+                    }}
+                  />
+                  <SheetRow
                     icon="arrow-undo-outline"
                     label="Reply"
                     styles={styles}
                     iconColor={colors.sheetText}
                     onPress={() => {
-                      setReplyTo(actionMsg);
-                      setActionMsg(null);
-                      setTimeout(() => inputRef.current?.focus(), 150);
+                      const target = reactionMsg;
+                      setReactionMsg(null);
+                      if (!target) return;
+
+                      // Set reply + input, then send immediately
+                      setReplyTo(target);
+                      setInput(r);
+
+                      // Wait one tick for state to flush, then call send()
+                      setTimeout(() => {
+                        // send() reads the current state via closure, so we need
+                        // to call a dedicated sendReaction() instead of `send()`
+                        sendReaction(target, r);
+                      }, 50);
                     }}
                   />
                   {!!actionMsg.attachment && !actionMsg.deleted_at && (
@@ -2369,6 +2434,55 @@ export default function TeamChatScreen() {
                 iconColor={colors.sheetText}
                 onPress={() => setActionMsg(null)}
               />
+            </View>
+          </TouchableOpacity>
+        </Modal>
+        {/* Reaction Picker Modal */}
+        <Modal
+          visible={!!reactionMsg}
+          transparent
+          animationType="fade"
+          onRequestClose={() => setReactionMsg(null)}
+        >
+          <TouchableOpacity
+            style={styles.sheetBackdrop}
+            activeOpacity={1}
+            onPress={() => setReactionMsg(null)}
+          >
+            <View style={[styles.sheet, { padding: 24 }]}>
+              <Text
+                style={{
+                  fontSize: 14,
+                  fontWeight: "700",
+                  color: colors.text,
+                  textAlign: "center",
+                  marginBottom: 16,
+                }}
+              >
+                React to message
+              </Text>
+              <View
+                style={{
+                  flexDirection: "row",
+                  justifyContent: "space-between",
+                  paddingHorizontal: 10,
+                }}
+              >
+                {REACTIONS.map((r) => (
+                  <TouchableOpacity
+                    key={r}
+                    onPress={() => {
+                      const target = reactionMsg;
+                      setReactionMsg(null);
+                      if (!target) return;
+                      sendReaction(target, r);
+                    }}
+                    style={{ padding: 8 }}
+                  >
+                    <Text style={{ fontSize: 32 }}>{r}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
             </View>
           </TouchableOpacity>
         </Modal>

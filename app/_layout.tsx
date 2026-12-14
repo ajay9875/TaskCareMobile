@@ -2,6 +2,7 @@
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import Constants from "expo-constants";
+import { pickAndUploadStory, ProgressState } from "../utils/storyUpload";
 import * as Linking from "expo-linking";
 import { Stack, usePathname, useRouter } from "expo-router";
 import * as ExpoSplashScreen from "expo-splash-screen";
@@ -14,7 +15,9 @@ import { authAlerts } from "../utils/authAlerts";
 import { getActiveChatTeam } from "../utils/chatPresence";
 import { pickAndUpload } from "../utils/imageUpload";
 import { storyEvents } from "../utils/storyEvents";
-import { pickAndUploadStory } from "../utils/storyUpload";
+import { Image as ExpoImage } from "expo-image"; 
+
+import * as FileSystem from "expo-file-system/legacy";
 
 import {
   ActivityIndicator,
@@ -111,6 +114,7 @@ function MainLayout() {
     null,
   );
   const [storyBusy, setStoryBusy] = useState(false);
+  const [storyProgress, setStoryProgress] = useState<ProgressState>(null);
   const [isDeletingStory, setIsDeletingStory] = useState(false);
   const [showAvatarActionSheet, setShowAvatarActionSheet] = useState(false);
   const [showPhotoDialog, setShowPhotoDialog] = useState(false);
@@ -124,6 +128,35 @@ function MainLayout() {
   const [globalStoryIndex, setGlobalStoryIndex] = useState(0);
   const [globalStoryGroups, setGlobalStoryGroups] = useState<any[]>([]);
 
+    // 🟢 NEW: Prefetch story images in the background
+// 🟢 UPDATED: Prefetch BOTH images and videos
+const prefetchStoryMedia = useCallback(async (groups: any[]) => {
+  for (const group of groups) {
+    for (const story of group.stories || []) {
+      if (!story.url) continue;
+
+      try {
+        if (story.media_type === "video") {
+          // For videos, download the file to the local cache directory
+          const filename = story.url.split("/").pop() || `video_${story.id}.mp4`;
+          const fileUri = `${FileSystem.cacheDirectory}${filename}`;
+          
+          // Check if we already downloaded it to avoid duplicate downloads
+          const fileInfo = await FileSystem.getInfoAsync(fileUri);
+          if (!fileInfo.exists) {
+            await FileSystem.downloadAsync(story.url, fileUri);
+          }
+        } else {
+          // For images, use ExpoImage's built-in prefetch
+          await ExpoImage.prefetch(story.url, { cachePolicy: "memory-disk" });
+        }
+      } catch (e) {
+        // Ignore prefetch errors (e.g., network drops)
+      }
+    }
+  }
+}, []);
+
   // Add a function to fetch the stories
   const fetchAllStories = useCallback(async () => {
     try {
@@ -132,10 +165,14 @@ function MainLayout() {
       });
       const data = await res.json();
       if (data.status === "success") {
-        setGlobalStoryGroups(data.groups || []);
+        const groups = data.groups || [];
+        setGlobalStoryGroups(groups);
+        
+        // ✅ Trigger the background prefetch
+        prefetchStoryMedia(groups);
       }
     } catch (e) {}
-  }, []);
+  }, [prefetchStoryMedia]); // Add the dependency
 
   // Fetch stories when the app opens
   useEffect(() => {
@@ -249,8 +286,9 @@ function MainLayout() {
     }
 
     setStoryBusy(true);
-    const r = await pickAndUploadStory();
+    const r = await pickAndUploadStory((p) => setStoryProgress(p));
     setStoryBusy(false);
+    setStoryProgress(null);
 
     if (r.canceled) return;
     if (!r.ok) {
@@ -293,6 +331,11 @@ function MainLayout() {
 
   const onAvatarPress = () => {
     if (avatarBusy || isDeletingStory) return;
+
+    // ✅ Prefetch the user's own story instantly
+    if (myStoryGroup) {
+      prefetchStoryMedia([myStoryGroup]);
+    }
 
     // If user has a story, show the choice dialog
     if (myStoryGroup && myStoryGroup.stories?.length > 0) {
@@ -345,7 +388,7 @@ function MainLayout() {
               setGlobalStoryIndex(idx);
               setGlobalStoryVisible(true);
             } else {
-              console.log("❌ User story not found in groups");
+              Alert.alert("Story unavailable", "This story has been deleted or has expired.");
             }
           }
         } catch (err) {
@@ -1715,6 +1758,28 @@ function MainLayout() {
           </View>
         </View>
       </Modal>
+
+      <Modal visible={!!storyProgress} transparent animationType="fade">
+      <View style={styles.modalOverlay}>
+        <View style={[styles.dialogBox, isDark && { backgroundColor: "#1E293B" }]}>
+          <ActivityIndicator size="large" color="#4F46E5" />
+          <Text
+            style={[
+              styles.dialogTitle,
+              { marginTop: 14 },
+              isDark && { color: "#fff" },
+            ]}
+          >
+            {storyProgress?.stage === "compressing"
+              ? `Compressing ${storyProgress.kind === "video" ? "video" : "image"}…`
+              : "Preparing…"}
+          </Text>
+          <Text style={[styles.dialogSub, isDark && { color: "#94A3B8" }]}>
+            This can take a few seconds. Please wait.
+          </Text>
+        </View>
+      </View>
+    </Modal>
 
       <AuthDialog
         visible={isGuestDialogVisible}

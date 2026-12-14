@@ -256,7 +256,6 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     padding: 20,
-    justifyContent: "center",
     backgroundColor: "#faf3f3",
   },
   containerDark: { backgroundColor: "#0F172A" },

@@ -204,7 +204,6 @@ const styles = StyleSheet.create({
   container: {
     flexGrow: 1,
     padding: 20,
-    justifyContent: "center",
     backgroundColor: "#FFFFFF",
   },
   containerDark: { backgroundColor: "#0F172A" },
