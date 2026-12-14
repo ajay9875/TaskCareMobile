@@ -2,7 +2,7 @@
   "expo": {
     "name": "FitWisely",
     "slug": "TaskCareMobile",
-    "version": "1.2.5",
+    "version": "1.2.6",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "taskcaremobile",
@@ -131,7 +131,7 @@
       "eas": {
         "projectId": "f10f38af-0647-45b5-9870-484ef77bd853"
       },
-      "updateDescription": "Added recaptcha and challenge funtionality to make sure a real human is logging in"
+      "updateDescription": "Added native video trimming/compression support for stories, fixed pause/resume, 20MB image limit, and improved story deletion UX"
     },
     "runtimeVersion": {
       "policy": "appVersion"

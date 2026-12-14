@@ -11,16 +11,15 @@ const MAX_VIDEO_BYTES = 20 * 1024 * 1024; // 20 MB
 const MAX_VIDEO_SECONDS = 30;
 
 // ✅ SAFE IMPORT
+// ✅ SAFE IMPORT (no appOwnership check — relies on try/catch)
 let showEditor: any = null;
 let VideoTrimModule: any = null;
 
-if (Constants.appOwnership !== "expo") {
-  try {
-    VideoTrimModule = require("react-native-video-trim");
-    showEditor = VideoTrimModule.showEditor;
-  } catch (e) {
-    console.log("Video trim module not available.");
-  }
+try {
+  VideoTrimModule = require("react-native-video-trim");
+  showEditor = VideoTrimModule?.showEditor ?? null;
+} catch (e) {
+  console.log("Video trim module not available:", e);
 }
 
 export type StoryUploadResult = {
@@ -66,7 +65,14 @@ export async function pickAndUploadStory(
   // 🎬 VIDEO (Always open editor first)
   // ==========================================
   if (isVideo) {
-    if (showEditor && VideoTrimModule) {
+    const hasEditorApi =
+      showEditor &&
+      VideoTrimModule &&
+      typeof VideoTrimModule.showEditor === "function" &&
+      typeof VideoTrimModule.onFinishTrimming === "function" &&
+      typeof VideoTrimModule.onCancelTrimming === "function";
+
+    if (hasEditorApi) {
       try {
         const VideoTrim = VideoTrimModule;
         let videoUriToProcess = a.uri;
@@ -77,15 +83,23 @@ export async function pickAndUploadStory(
           const done = (v: any) => {
             if (settled) return;
             settled = true;
-            try { finishSub.remove(); } catch {}
-            try { cancelSub.remove(); } catch {}
+            try {
+              finishSub.remove();
+            } catch {}
+            try {
+              cancelSub.remove();
+            } catch {}
             resolve(v);
           };
           const fail = (e: any) => {
             if (settled) return;
             settled = true;
-            try { finishSub.remove(); } catch {}
-            try { cancelSub.remove(); } catch {}
+            try {
+              finishSub.remove();
+            } catch {}
+            try {
+              cancelSub.remove();
+            } catch {}
             reject(e);
           };
 
@@ -122,7 +136,11 @@ export async function pickAndUploadStory(
               "Video Too Large",
               `This video is ${sizeInMB} MB after editing. Maximum is 20 MB. Compress it to upload?`,
               [
-                { text: "Cancel", style: "cancel", onPress: () => resolve(false) },
+                {
+                  text: "Cancel",
+                  style: "cancel",
+                  onPress: () => resolve(false),
+                },
                 { text: "Compress", onPress: () => resolve(true) },
               ],
             );
@@ -135,12 +153,15 @@ export async function pickAndUploadStory(
           try {
             if (typeof VideoTrim.compress !== "function") {
               throw new Error(
-                "Your current video trimmer library does not support compression. Please update react-native-video-trim, or trim the video shorter."
+                "Your current video trimmer library does not support compression. Please update react-native-video-trim, or trim the video shorter.",
               );
             }
-            compressedResult = await VideoTrim.compress(trimmedVideo.trimmedUri, {
-              quality: "medium",
-            });
+            compressedResult = await VideoTrim.compress(
+              trimmedVideo.trimmedUri,
+              {
+                quality: "medium",
+              },
+            );
           } finally {
             onProgress?.(null);
           }
@@ -158,7 +179,8 @@ export async function pickAndUploadStory(
           if (file.size && file.size > MAX_VIDEO_BYTES) {
             return {
               ok: false,
-              error: "The video is still too large after compression (max 20 MB).",
+              error:
+                "The video is still too large after compression (max 20 MB).",
             };
           }
         }
