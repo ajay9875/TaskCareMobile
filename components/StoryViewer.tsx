@@ -89,8 +89,8 @@ export default function StoryViewer({
   const [si, setSi] = useState(0);
   const [imgReady, setImgReady] = useState(false);
   const [holding, setHolding] = useState(false);
-  const [busy, setBusy] = useState(false); // pauses the story while dialogs are open
-  const [deleting, setDeleting] = useState(false); // shows the centered overlay
+  const [busy, setBusy] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [viewers, setViewers] = useState<any[]>([]);
   const [viewersLoading, setViewersLoading] = useState(false);
@@ -113,7 +113,15 @@ export default function StoryViewer({
   const story = group?.stories[si];
   const paused = holding || sheetOpen || busy || replyFocused || sending;
 
-  // ---------- MEDIA SOURCES (disk cache first, URL as fallback) ----------
+  // Keep fresh refs for async callbacks (delete / clamp)
+  const groupRef = useRef<StoryGroup | undefined>(group);
+  groupRef.current = group;
+  const groupsRef = useRef<StoryGroup[]>(groups);
+  groupsRef.current = groups;
+  const giRef = useRef(gi);
+  giRef.current = gi;
+
+  // ---------- MEDIA SOURCES ----------
   const isVideo = story?.media_type === "video";
   const [videoMs, setVideoMs] = useState(0);
 
@@ -151,7 +159,6 @@ export default function StoryViewer({
     else player.pause();
   }, [isVideo, visible, imgReady, paused, player]);
 
-  // Android back/swipe can hide the keyboard without a blur event
   useEffect(() => {
     const sub = Keyboard.addListener("keyboardDidHide", () => {
       setReplyFocused(false);
@@ -200,13 +207,40 @@ export default function StoryViewer({
     }
   }, [visible, gi, si, story?.id]);
 
-  // Background download: tapped user's stories first, then everyone else's
+  // Background download
   useEffect(() => {
     if (!visible || !groups.length) return;
     const first = groups[startGroup];
     first?.stories?.forEach((s) => prefetchStory(s));
     prefetchGroups(groups);
   }, [visible, groups, startGroup]);
+
+  // ✅ Clamp si when the current group's story list shrinks (after delete)
+  useEffect(() => {
+    if (!visible) return;
+    const g = groupsRef.current[giRef.current];
+    if (!g || g.stories.length === 0) return;
+    if (si > g.stories.length - 1) {
+      setSi(g.stories.length - 1);
+    }
+  }, [groups, gi, si, visible]);
+
+  // ✅ If the current group became empty, advance to next group or close
+  useEffect(() => {
+    if (!visible) return;
+    const g = groupRef.current;
+    if (!g) return;
+    if (g.stories.length === 0) {
+      const gs = groupsRef.current;
+      const curGi = giRef.current;
+      if (curGi < gs.length - 1) {
+        setGi(curGi + 1);
+        setSi(0);
+      } else {
+        close();
+      }
+    }
+  }, [visible, groups, gi, group?.stories.length]);
 
   const close = useCallback(() => {
     Keyboard.dismiss();
@@ -235,7 +269,7 @@ export default function StoryViewer({
 
   const [mediaAspect, setMediaAspect] = useState<number | null>(null);
 
-  // run the timer once the media is ready; pause-aware
+  // run the timer once media is ready; pause-aware
   useEffect(() => {
     if (!visible || !story || !imgReady) return;
 
@@ -295,7 +329,7 @@ export default function StoryViewer({
 
   const deleteStory = () => {
     if (!story) return;
-    setBusy(true); // pause the story while the confirm dialog is open
+    setBusy(true);
     Alert.alert("Delete story?", "This can't be undone.", [
       { text: "Cancel", style: "cancel", onPress: () => setBusy(false) },
       {
@@ -303,6 +337,7 @@ export default function StoryViewer({
         style: "destructive",
         onPress: async () => {
           setDeleting(true);
+          let success = false;
           try {
             const res = await fetch(`${API_BASE}/stories/${story.id}`, {
               method: "DELETE",
@@ -329,8 +364,7 @@ export default function StoryViewer({
               return;
             }
 
-            onChanged?.();
-            goNext();
+            success = true;
           } catch (err: any) {
             Alert.alert(
               "Couldn't delete",
@@ -339,6 +373,18 @@ export default function StoryViewer({
           } finally {
             setDeleting(false);
             setBusy(false);
+          }
+
+          if (success) {
+            // Let the overlay close first, then show the success alert.
+            setTimeout(() => {
+              Alert.alert(
+                "Story deleted",
+                "Your story was removed successfully.",
+              );
+            }, 0);
+            onChanged?.();
+            // Do NOT call goNext() here; the clamp/empty effect handles advance.
           }
         },
       },
@@ -378,7 +424,7 @@ export default function StoryViewer({
 
   const onTapPrev = () => {
     const heldMs = Date.now() - pressStartRef.current;
-    if (heldMs > 200) return; // long press: do nothing on release
+    if (heldMs > 200) return;
     if (replyFocused) {
       Keyboard.dismiss();
       setReplyFocused(false);
@@ -534,7 +580,6 @@ export default function StoryViewer({
               </View>
             </View>
           </View>
-          {!!story.caption && <Text style={s.caption}>{story.caption}</Text>}
 
           {group.is_me && (
             <TouchableOpacity style={s.viewsBtn} onPress={openViewers}>
@@ -543,7 +588,17 @@ export default function StoryViewer({
             </TouchableOpacity>
           )}
 
-          {/* reply + reactions (only on other people's stories) */}
+          {/* caption — OUTSIDE body, floats above views/reply bar */}
+          {!sheetOpen && !replyFocused && !!story.caption && (
+            <View
+              style={[s.captionWrap, { bottom: group.is_me ? 56 : 132 }]}
+              pointerEvents="none"
+            >
+              <Text style={s.captionText}>{story.caption}</Text>
+            </View>
+          )}
+
+          {/* reply + reactions */}
           {!group.is_me && (
             <View style={s.replyWrap}>
               {!!sentFlash && <Text style={s.sentFlash}>{sentFlash}</Text>}
@@ -647,7 +702,7 @@ export default function StoryViewer({
         </KeyboardAvoidingView>
       </SafeAreaView>
 
-      {/* Centered "Deleting story..." overlay (own transparent Modal) */}
+      {/* Centered "Deleting story..." overlay */}
       <Modal
         visible={deleting}
         transparent
@@ -785,4 +840,21 @@ const s = StyleSheet.create({
   viewerRow: { flexDirection: "row", alignItems: "center", paddingVertical: 8 },
   viewerName: { fontSize: 15, fontWeight: "700", color: "#0F172A" },
   viewerTime: { fontSize: 12, color: "#64748B", marginTop: 1 },
+  captionWrap: {
+    position: "absolute",
+    left: 12,
+    right: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    backgroundColor: "rgba(0,0,0,0.55)",
+    borderRadius: 14,
+    zIndex: 20,
+    elevation: 20,
+  },
+  captionText: {
+    color: "#fff",
+    fontSize: 16,
+    textAlign: "center",
+    lineHeight: 22,
+  },
 });
