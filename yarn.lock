@@ -3539,7 +3539,7 @@ expo-constants@~58.0.16:
     "@expo/env" "~2.6.0"
     "@expo/require-utils" "^58.0.6"
 
-expo-dev-client@^58.0.23:
+expo-dev-client@~58.0.23:
   version "58.0.23"
   resolved "https://registry.yarnpkg.com/expo-dev-client/-/expo-dev-client-58.0.23.tgz#130809ecbe12ffdb552b9596b16b0682a03b76c7"
   integrity sha512-UHzfjCMgTu+ofeLH1obGzAksKE5euIeOjvyCFkMi4ii8HMGGFvKgv9hCV0U5QTnYJh96q+LmvVKjI6OLG65O3Q==

@@ -9,6 +9,7 @@ import * as ExpoSplashScreen from "expo-splash-screen";
 import * as Updates from "expo-updates";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Avatar from "../components/Avatar";
+import { useCaptionPrompt } from "../components/CaptionPrompt";
 import StoryViewer from "../components/StoryViewer"; // Added
 import { ThemeProvider, useTheme } from "../context/ThemeContext";
 import { authAlerts } from "../utils/authAlerts";
@@ -114,8 +115,9 @@ function MainLayout() {
     null,
   );
   const [storyBusy, setStoryBusy] = useState(false);
+  const { ask: askCaption, node: captionPromptNode } = useCaptionPrompt();
   const [storyProgress, setStoryProgress] = useState<ProgressState>(null);
-  const [isDeletingStory, setIsDeletingStory] = useState(false);
+  const [isDeletingStory] = useState(false);
   const [showAvatarActionSheet, setShowAvatarActionSheet] = useState(false);
   const [showPhotoDialog, setShowPhotoDialog] = useState(false);
 
@@ -289,7 +291,7 @@ function MainLayout() {
     setStoryBusy(true);
     let r;
     try {
-      r = await pickAndUploadStory((p) => setStoryProgress(p));
+      r = await pickAndUploadStory((p) => setStoryProgress(p), askCaption);
     } finally {
       setStoryBusy(false);
       setStoryProgress(null);
@@ -1790,6 +1792,8 @@ function MainLayout() {
           </View>
         </View>
       </Modal>
+
+      {captionPromptNode}
 
       <AuthDialog
         visible={isGuestDialogVisible}

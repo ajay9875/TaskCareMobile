@@ -67,7 +67,11 @@ npx expo start
 
 # Tap on a to launch the app in the android studio emualtor device
 
+npx expo start -c
 npx expo start --android --go
+
+# if you build & installed apk locally then use below command to runin emulator
+npx expo start --dev-client
 
 # 2. To create a new apk file at expo run below command
 

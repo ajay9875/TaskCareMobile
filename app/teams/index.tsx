@@ -2,7 +2,6 @@
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { prefetchGroups } from "../../utils/storyCache";
 import {
   ActivityIndicator,
   Alert,
@@ -25,6 +24,7 @@ import StoryViewer from "../../components/StoryViewer";
 import { useAuth } from "../../context/AuthContext";
 import { useTheme } from "../../context/ThemeContext";
 import { useResponsive } from "../../hooks/useResponsive";
+import { prefetchGroups } from "../../utils/storyCache";
 
 const API_BASE = process.env.EXPO_PUBLIC_BASE_API;
 const MAX_TEAMS = 10;
@@ -89,6 +89,10 @@ function WinnerCard({
   isDark,
   ms,
   bg,
+  hasStory,
+  unseen,
+  onPressAvatar,
+  onPressHistory,
   children,
 }: {
   winner: any;
@@ -96,6 +100,10 @@ function WinnerCard({
   isDark: boolean;
   ms: (n: number, f?: number) => number;
   bg: string;
+  hasStory?: boolean;
+  unseen?: boolean;
+  onPressAvatar?: () => void;
+  onPressHistory?: () => void;
   children?: React.ReactNode;
 }) {
   const pulse = useRef(new Animated.Value(1)).current;
@@ -126,7 +134,7 @@ function WinnerCard({
       style={{
         backgroundColor: isDark ? "#2A1A05" : "#FFFBEB",
         borderWidth: 1.5,
-        borderColor: isDark ? "#B45309" : "#FCD34D",
+        borderColor: isDark ? "#803a05" : "#FCD34D",
         borderRadius: 20,
         padding: 16,
         marginBottom: 15,
@@ -186,17 +194,25 @@ function WinnerCard({
         </View>
       </View>
 
-      {/* Avatar + details */}
+      {/* Avatar + details + chevron */}
       <View
         style={{ flexDirection: "row", alignItems: "center", marginTop: 14 }}
       >
-        <View>
+        <TouchableOpacity
+          activeOpacity={0.8}
+          disabled={!hasStory || !onPressAvatar}
+          onPress={onPressAvatar}
+        >
           <View
             style={{
               padding: 3,
               borderRadius: 50,
               borderWidth: 3,
-              borderColor: "#dcf77a",
+              borderColor: !hasStory
+                ? "#ff7a7ae3"
+                : unseen
+                  ? "#10B981"
+                  : "#94A3B8",
             }}
           >
             <Avatar
@@ -211,9 +227,9 @@ function WinnerCard({
           <View
             style={{
               position: "absolute",
-              top: -10,
+              top: -15,
               alignSelf: "center",
-              backgroundColor: gold,
+              backgroundColor: "#1111",
               borderRadius: 12,
               padding: 3,
             }}
@@ -221,10 +237,10 @@ function WinnerCard({
             <MaterialCommunityIcons
               name="crown"
               size={ms(14)}
-              color="#9900ffe3"
+              color="#ff7a7ae3"
             />
           </View>
-        </View>
+        </TouchableOpacity>
 
         <View style={{ flex: 1, marginLeft: 14, minWidth: 0 }}>
           <Text
@@ -251,6 +267,20 @@ function WinnerCard({
             </Text>
           )}
         </View>
+
+        {/* ✅ Chevron to open member history, same as list rows */}
+        <TouchableOpacity
+          onPress={onPressHistory}
+          activeOpacity={0.6}
+          hitSlop={8}
+          style={{ padding: 4 }}
+        >
+          <Ionicons
+            name="chevron-forward"
+            size={ms(22)}
+            color={isDark ? "#475569" : "#94A3B8"}
+          />
+        </TouchableOpacity>
       </View>
 
       {/* Stat pills */}
@@ -538,17 +568,26 @@ export default function MyTeamScreen() {
     [leaderboard, viewMode],
   );
 
-  const winnerId =
-    viewMode === "daily"
-      ? leaderboard?.daily_winner?.user_id
-      : leaderboard?.monthly_winner?.user_id;
+  const winnerIds = useMemo(() => {
+    const ids = new Set<number>();
+    const list =
+      viewMode === "daily"
+        ? leaderboard?.daily_winners
+        : leaderboard?.monthly_winners;
+    if (Array.isArray(list)) {
+      list.forEach((w: any) => ids.add(Number(w.user_id)));
+    }
+    const single =
+      viewMode === "daily"
+        ? leaderboard?.daily_winner
+        : leaderboard?.monthly_winner;
+    if (single) ids.add(Number(single.user_id));
+    return ids;
+  }, [leaderboard, viewMode]);
 
   const listItems = useMemo(
-    () =>
-      rankedList.filter(
-        (i) => winnerId == null || Number(i.user_id) !== Number(winnerId),
-      ),
-    [rankedList, winnerId],
+    () => rankedList.filter((i) => !winnerIds.has(Number(i.user_id))),
+    [rankedList, winnerIds],
   );
 
   const sortedTeams = useMemo(() => {
@@ -1801,25 +1840,72 @@ export default function MyTeamScreen() {
           ) : (
             <>
               {(() => {
-                const w =
+                const winners: any[] =
                   viewMode === "daily"
-                    ? leaderboard?.daily_winner
-                    : leaderboard?.monthly_winner;
-                if (!w) return null;
-                const wm = buildMember(w);
+                    ? leaderboard?.daily_winners?.length
+                      ? leaderboard.daily_winners
+                      : leaderboard?.daily_winner
+                        ? [leaderboard.daily_winner]
+                        : []
+                    : leaderboard?.monthly_winners?.length
+                      ? leaderboard.monthly_winners
+                      : leaderboard?.monthly_winner
+                        ? [leaderboard.monthly_winner]
+                        : [];
+
+                if (winners.length === 0) return null;
+
                 return (
-                  <WinnerCard
-                    winner={w}
-                    mode={viewMode}
-                    isDark={isDark}
-                    ms={ms}
-                    bg={colorForUser(w.user_id)}
-                  >
-                    <View style={{ marginTop: 12 }}>
-                      {wm.statusRow}
-                      {wm.actionsRow}
-                    </View>
-                  </WinnerCard>
+                  <>
+                    {winners.length > 1 && (
+                      <Text
+                        style={{
+                          fontSize: ms(12),
+                          fontWeight: "800",
+                          letterSpacing: 1,
+                          color: isDark ? "#FCD34D" : "#B45309",
+                          marginBottom: 8,
+                        }}
+                      >
+                        🏆 TIED {viewMode === "daily" ? "TODAY" : "THIS MONTH"}{" "}
+                        · {winners.length} WINNERS
+                      </Text>
+                    )}
+                    {winners.map((w) => {
+                      const wm = buildMember(w);
+
+                      const wGIdx = storyIndexByUser.get(Number(w.user_id));
+                      const wHasStory = wGIdx !== undefined;
+                      const wUnseen =
+                        wHasStory &&
+                        !storyGroups[wGIdx!].is_me &&
+                        storyGroups[wGIdx!].stories.some((x: any) => !x.seen);
+
+                      return (
+                        <WinnerCard
+                          key={w.user_id}
+                          winner={w}
+                          mode={viewMode}
+                          isDark={isDark}
+                          ms={ms}
+                          bg={colorForUser(w.user_id)}
+                          hasStory={wHasStory}
+                          unseen={wUnseen}
+                          onPressAvatar={() => {
+                            if (!wHasStory) return;
+                            setViewerStart(wGIdx!);
+                            setViewerOpen(true);
+                          }}
+                          onPressHistory={wm.openMemberHistory}
+                        >
+                          <View style={{ marginTop: 12 }}>
+                            {wm.statusRow}
+                            {wm.actionsRow}
+                          </View>
+                        </WinnerCard>
+                      );
+                    })}
+                  </>
                 );
               })()}
 

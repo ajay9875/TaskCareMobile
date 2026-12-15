@@ -71,7 +71,6 @@ function getFileSizeMB(file: File): string {
   return (file.size / (1024 * 1024)).toFixed(1);
 }
 
-
 function confirmImageUpload(): Promise<boolean> {
   return new Promise((resolve) => {
     Alert.alert(
@@ -122,7 +121,12 @@ function confirmVideoUpload(sizeInMB: string): Promise<boolean> {
  */
 export async function pickAndUploadStory(
   onProgress?: (state: ProgressState) => void,
+  askCaption?: (info: {
+    kind: "image" | "video";
+    sizeMB?: string;
+  }) => Promise<string | null>,
 ): Promise<StoryUploadResult> {
+  let caption = "";
   let result: ImagePicker.ImagePickerResult;
 
   try {
@@ -367,9 +371,14 @@ export async function pickAndUploadStory(
       // ASK BEFORE UPLOADING THE TRIMMED VIDEO
       // ==========================================
 
-      const shouldUpload = await confirmVideoUpload(getFileSizeMB(finalFile));
-
-      if (!shouldUpload) {
+      if (askCaption) {
+        const c = await askCaption({
+          kind: "video",
+          sizeMB: getFileSizeMB(finalFile),
+        });
+        if (c === null) return { ok: false, canceled: true };
+        caption = c;
+      } else if (!(await confirmVideoUpload(getFileSizeMB(finalFile)))) {
         return { ok: false, canceled: true };
       }
 
@@ -470,9 +479,11 @@ export async function pickAndUploadStory(
       }
 
       // Ask for confirmation before uploading the cropped image.
-      const shouldUpload = await confirmImageUpload();
-
-      if (!shouldUpload) {
+      if (askCaption) {
+        const c = await askCaption({ kind: "image" });
+        if (c === null) return { ok: false, canceled: true };
+        caption = c;
+      } else if (!(await confirmImageUpload())) {
         return { ok: false, canceled: true };
       }
 
@@ -487,6 +498,10 @@ export async function pickAndUploadStory(
         error: err?.message || "Failed to process image.",
       };
     }
+  }
+
+  if (caption) {
+    form.append("caption", caption.slice(0, 200));
   }
 
   // ==========================================
