@@ -2,6 +2,7 @@
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useMemo, useRef, useState } from "react";
+import { prefetchGroups } from "../../utils/storyCache";
 import {
   ActivityIndicator,
   Alert,
@@ -148,9 +149,11 @@ export default function ChatsScreen() {
       if (!res.ok) return;
       const data = await res.json();
       if (data.status === "success") {
-        setStoryGroups(
-          (data.groups ?? []).filter((g: any) => g.stories?.length),
+        const groups = (data.groups ?? []).filter(
+          (g: any) => g.stories?.length,
         );
+        setStoryGroups(groups);
+        prefetchGroups(groups);
       }
     } catch {}
   }, []);

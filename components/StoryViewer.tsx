@@ -1,8 +1,7 @@
 import { Ionicons } from "@expo/vector-icons";
-import { File, Paths } from "expo-file-system";
 import { Image } from "expo-image";
 import { useVideoPlayer, VideoView } from "expo-video";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -21,6 +20,7 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { cachedUri, prefetchGroups, prefetchStory } from "../utils/storyCache";
 import Avatar from "./Avatar";
 
 const API_BASE = process.env.EXPO_PUBLIC_BASE_API;
@@ -89,7 +89,8 @@ export default function StoryViewer({
   const [si, setSi] = useState(0);
   const [imgReady, setImgReady] = useState(false);
   const [holding, setHolding] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(false); // pauses the story while dialogs are open
+  const [deleting, setDeleting] = useState(false); // shows the centered overlay
   const [sheetOpen, setSheetOpen] = useState(false);
   const [viewers, setViewers] = useState<any[]>([]);
   const [viewersLoading, setViewersLoading] = useState(false);
@@ -112,31 +113,18 @@ export default function StoryViewer({
   const story = group?.stories[si];
   const paused = holding || sheetOpen || busy || replyFocused || sending;
 
-  // VIDEO SETUP
+  // ---------- MEDIA SOURCES (disk cache first, URL as fallback) ----------
   const isVideo = story?.media_type === "video";
   const [videoMs, setVideoMs] = useState(0);
 
-  const [localVideoUri, setLocalVideoUri] = useState<string | null>(null);
-
-  // Use cached video file if present, otherwise fall back to the remote URL
-  useEffect(() => {
-    if (!isVideo || !story?.url) {
-      setLocalVideoUri(null);
-      return;
-    }
-
-    const filename = story.url.split("/").pop() || `video_${story.id}.mp4`;
-    const cached = new File(Paths.cache, filename);
-    setLocalVideoUri(cached.exists ? cached.uri : story.url);
-  }, [isVideo, story?.url, story?.id]);
-
-  // Update your player to use localVideoUri
-  const player = useVideoPlayer(
-    isVideo ? (localVideoUri ?? story?.url) : null,
-    (p) => {
-      p.loop = false;
-    },
+  const mediaUri = useMemo(
+    () => (story ? (cachedUri(story.key) ?? story.url ?? null) : null),
+    [story?.key, story?.url],
   );
+
+  const player = useVideoPlayer(isVideo ? mediaUri : null, (p) => {
+    p.loop = false;
+  });
 
   const durMs = isVideo
     ? videoMs || (story?.duration_seconds ?? 15) * 1000
@@ -163,7 +151,7 @@ export default function StoryViewer({
     else player.pause();
   }, [isVideo, visible, imgReady, paused, player]);
 
-  // which would leave the story paused forever. Listen for it explicitly.
+  // Android back/swipe can hide the keyboard without a blur event
   useEffect(() => {
     const sub = Keyboard.addListener("keyboardDidHide", () => {
       setReplyFocused(false);
@@ -171,7 +159,6 @@ export default function StoryViewer({
     return () => sub.remove();
   }, []);
 
-  // clear any pending "sent" flash timer on unmount
   useEffect(() => {
     return () => {
       if (flashTimer.current) clearTimeout(flashTimer.current);
@@ -213,41 +200,13 @@ export default function StoryViewer({
     }
   }, [visible, gi, si, story?.id]);
 
-  // 🟢 PREFETCH ALL STORIES IN THE BACKGROUND
+  // Background download: tapped user's stories first, then everyone else's
   useEffect(() => {
     if (!visible || !groups.length) return;
-
-    // We only want to prefetch once when the viewer opens
-    let isMounted = true;
-
-    const prefetchMedia = async () => {
-      for (const group of groups) {
-        for (const story of group.stories) {
-          if (!story.url) continue;
-
-          if (story.media_type === "video") {
-            // Video preloading is handled natively by expo-video when the player is created.
-            // To force a background download, we could use FileSystem.downloadAsync,
-            // but for simplicity, Expo's cache will handle it when the URL is fetched.
-            // (For true video prefetch, see Step 3 below)
-          } else {
-            // Prefetch images directly into Expo's memory/disk cache
-            try {
-              await Image.prefetch(story.url, { cachePolicy: "memory-disk" });
-            } catch (e) {
-              // Ignore prefetch errors (e.g., if the network drops)
-            }
-          }
-        }
-      }
-    };
-
-    prefetchMedia();
-
-    return () => {
-      isMounted = false;
-    };
-  }, [visible, groups]); // Only run when the viewer opens or groups change
+    const first = groups[startGroup];
+    first?.stories?.forEach((s) => prefetchStory(s));
+    prefetchGroups(groups);
+  }, [visible, groups, startGroup]);
 
   const close = useCallback(() => {
     Keyboard.dismiss();
@@ -281,7 +240,6 @@ export default function StoryViewer({
     if (!visible || !story || !imgReady) return;
 
     if (paused) {
-      // Stop the current animation and read the exact progress once
       progress.stopAnimation((value) => {
         if (typeof value === "number" && value > 0 && value < 1) {
           cur.current = value;
@@ -290,7 +248,6 @@ export default function StoryViewer({
       return;
     }
 
-    // Prevent instant skip if the previous story was basically done
     if (cur.current >= 0.999) {
       nextRef.current();
       return;
@@ -306,7 +263,6 @@ export default function StoryViewer({
     });
 
     anim.start(({ finished }) => {
-      // Only advance when the animation genuinely completed AND we're not paused
       if (finished && !paused) {
         cur.current = 0;
         nextRef.current();
@@ -339,13 +295,14 @@ export default function StoryViewer({
 
   const deleteStory = () => {
     if (!story) return;
-    setBusy(true);
+    setBusy(true); // pause the story while the confirm dialog is open
     Alert.alert("Delete story?", "This can't be undone.", [
       { text: "Cancel", style: "cancel", onPress: () => setBusy(false) },
       {
         text: "Delete",
         style: "destructive",
         onPress: async () => {
+          setDeleting(true);
           try {
             const res = await fetch(`${API_BASE}/stories/${story.id}`, {
               method: "DELETE",
@@ -375,12 +332,12 @@ export default function StoryViewer({
             onChanged?.();
             goNext();
           } catch (err: any) {
-            console.log("Delete story network error:", err);
             Alert.alert(
               "Couldn't delete",
               `Network error: ${err?.message || "Check your connection."}`,
             );
           } finally {
+            setDeleting(false);
             setBusy(false);
           }
         },
@@ -421,7 +378,7 @@ export default function StoryViewer({
 
   const onTapPrev = () => {
     const heldMs = Date.now() - pressStartRef.current;
-    if (heldMs > 200) return; // It was a long press → do nothing on release
+    if (heldMs > 200) return; // long press: do nothing on release
     if (replyFocused) {
       Keyboard.dismiss();
       setReplyFocused(false);
@@ -432,7 +389,7 @@ export default function StoryViewer({
 
   const onTapNext = () => {
     const heldMs = Date.now() - pressStartRef.current;
-    if (heldMs > 200) return; // It was a long press → do nothing on release
+    if (heldMs > 200) return;
     if (replyFocused) {
       Keyboard.dismiss();
       setReplyFocused(false);
@@ -510,7 +467,7 @@ export default function StoryViewer({
 
           {/* media + tap zones */}
           <View style={s.body}>
-            {story.url ? (
+            {mediaUri ? (
               isVideo ? (
                 <VideoView
                   player={player}
@@ -522,13 +479,13 @@ export default function StoryViewer({
                 <View
                   style={{
                     width: "100%",
-                    aspectRatio: mediaAspect ?? 9 / 16, // fallback 9:16 until load
+                    aspectRatio: mediaAspect ?? 9 / 16,
                     justifyContent: "center",
                     alignItems: "center",
                   }}
                 >
                   <Image
-                    source={{ uri: story.url, cacheKey: story.key }}
+                    source={{ uri: mediaUri, cacheKey: story.key }}
                     style={{ width: "100%", height: "100%" }}
                     contentFit="contain"
                     cachePolicy="memory-disk"
@@ -553,7 +510,7 @@ export default function StoryViewer({
               />
             )}
 
-            {/* ✅ ADD THIS BACK: Invisible tap zones */}
+            {/* tap zones */}
             <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
               <View style={{ flex: 1, flexDirection: "row" }}>
                 <Pressable
@@ -687,29 +644,33 @@ export default function StoryViewer({
               </View>
             </View>
           )}
-          {/* ✅ Deleting story loading modal */}
-          {busy && (
-            <View style={s.deleteOverlay}>
-              <View style={s.deleteBox}>
-                <ActivityIndicator size="large" color="#DC2626" />
-                <Text style={s.deleteText}>Deleting story...</Text>
-              </View>
-            </View>
-          )}
         </KeyboardAvoidingView>
       </SafeAreaView>
+
+      {/* Centered "Deleting story..." overlay (own transparent Modal) */}
+      <Modal
+        visible={deleting}
+        transparent
+        animationType="fade"
+        statusBarTranslucent
+      >
+        <View style={s.deleteOverlay}>
+          <View style={s.deleteBox}>
+            <ActivityIndicator size="large" color="#DC2626" />
+            <Text style={s.deleteText}>Deleting story...</Text>
+          </View>
+        </View>
+      </Modal>
     </Modal>
   );
 }
 
 const s = StyleSheet.create({
-  // deleting story modal
   deleteOverlay: {
-    ...StyleSheet.absoluteFillObject,
+    flex: 1,
     backgroundColor: "rgba(0,0,0,0.65)",
     justifyContent: "center",
     alignItems: "center",
-    zIndex: 20,
   },
   deleteBox: {
     backgroundColor: "#1E293B",
@@ -719,11 +680,8 @@ const s = StyleSheet.create({
     alignItems: "center",
     gap: 12,
   },
-  deleteText: {
-    color: "#fff",
-    fontSize: 15,
-    fontWeight: "700",
-  },
+  deleteText: { color: "#fff", fontSize: 15, fontWeight: "700" },
+
   root: { flex: 1, backgroundColor: "#000" },
   bars: { flexDirection: "row", gap: 4, paddingHorizontal: 10, paddingTop: 8 },
   barTrack: {
@@ -764,7 +722,6 @@ const s = StyleSheet.create({
   },
   viewsText: { color: "#fff", fontWeight: "700", fontSize: 15 },
 
-  // reply + reactions
   replyWrap: { paddingHorizontal: 12, paddingBottom: 10, paddingTop: 6 },
   sentFlash: {
     alignSelf: "center",
@@ -805,7 +762,6 @@ const s = StyleSheet.create({
     justifyContent: "center",
   },
 
-  // viewers sheet
   sheetWrap: {
     ...StyleSheet.absoluteFillObject,
     justifyContent: "flex-end",

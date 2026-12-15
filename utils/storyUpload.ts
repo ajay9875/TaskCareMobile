@@ -1,25 +1,30 @@
-import Constants from "expo-constants";
 import { File } from "expo-file-system";
 import * as ImageManipulator from "expo-image-manipulator";
 import * as ImagePicker from "expo-image-picker";
 import { fetch } from "expo/fetch";
-import { Alert } from "react-native";
+import { Alert, NativeEventEmitter, NativeModules } from "react-native";
 
 const API_BASE = process.env.EXPO_PUBLIC_BASE_API;
-const MAX_IMAGE_BYTES = 20 * 1024 * 1024; // 20 MB
-const MAX_VIDEO_BYTES = 20 * 1024 * 1024; // 20 MB
+
+const MAX_IMAGE_BYTES = 30 * 1024 * 1024; // 30 MB
+const MAX_VIDEO_BYTES = 50 * 1024 * 1024; // 50 MB
 const MAX_VIDEO_SECONDS = 30;
 
-// ✅ SAFE IMPORT
-// ✅ SAFE IMPORT (no appOwnership check — relies on try/catch)
-let showEditor: any = null;
-let VideoTrimModule: any = null;
+let VideoTrimDefault: any = null;
+let showEditorFn: any = null;
 
 try {
-  VideoTrimModule = require("react-native-video-trim");
-  showEditor = VideoTrimModule?.showEditor ?? null;
+  const mod = require("react-native-video-trim");
+
+  VideoTrimDefault = mod.default ?? mod;
+  showEditorFn = mod.showEditor ?? VideoTrimDefault?.showEditor ?? null;
+
+  console.log("[VT] Module loaded:", {
+    showEditor: typeof showEditorFn,
+    finishEvent: typeof VideoTrimDefault?.onFinishTrimming,
+  });
 } catch (e) {
-  console.log("Video trim module not available:", e);
+  console.log("[VT] Video trim module unavailable:", e);
 }
 
 export type StoryUploadResult = {
@@ -34,23 +39,103 @@ export type ProgressState = null | {
   kind: "image" | "video";
 };
 
+function normalizeVideoUri(path: string): string {
+  const value = String(path ?? "").trim();
+
+  if (!value) {
+    throw new Error("Video output path is empty.");
+  }
+
+  if (/^(file|content):\/\//i.test(value)) {
+    return value;
+  }
+
+  if (value.startsWith("/")) {
+    return `file://${value}`;
+  }
+
+  throw new Error(`Invalid video output path: ${value}`);
+}
+
+function getVideoFile(uri: string): File {
+  const file = new File(uri);
+
+  if (!file.exists || !file.size || file.size <= 0) {
+    throw new Error("Video file is missing or empty.");
+  }
+
+  return file;
+}
+
+function getFileSizeMB(file: File): string {
+  return (file.size / (1024 * 1024)).toFixed(1);
+}
+
+
+function confirmImageUpload(): Promise<boolean> {
+  return new Promise((resolve) => {
+    Alert.alert(
+      "Ready to upload?",
+      "Do you want to upload this image as your story?",
+      [
+        {
+          text: "Cancel",
+          style: "cancel",
+          onPress: () => resolve(false),
+        },
+        {
+          text: "Upload story",
+          onPress: () => resolve(true),
+        },
+      ],
+      { cancelable: false },
+    );
+  });
+}
+
+function confirmVideoUpload(sizeInMB: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    Alert.alert(
+      "Upload Story",
+      `Your trimmed video is ${sizeInMB} MB. Do you want to upload this story?`,
+      [
+        {
+          text: "Cancel",
+          style: "cancel",
+          onPress: () => resolve(false),
+        },
+        {
+          text: "Upload Story",
+          onPress: () => resolve(true),
+        },
+      ],
+      { cancelable: false },
+    );
+  });
+}
+
 /**
- * @param onProgress optional callback — your screen can render a
- *   "Compressing file…" dialog/sheet while compression runs.
+ * Pick, trim, validate and upload a story.
+ *
+ * Video: no compression. The trimmed video must be 50 MB or less.
+ * Image: retains the existing image resizing/compression behavior.
  */
 export async function pickAndUploadStory(
   onProgress?: (state: ProgressState) => void,
 ): Promise<StoryUploadResult> {
   let result: ImagePicker.ImagePickerResult;
+
   try {
     result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ["images", "videos"],
       allowsEditing: true,
       quality: 1,
-      videoMaxDuration: MAX_VIDEO_SECONDS,
     });
   } catch (e: any) {
-    return { ok: false, error: e?.message || "Couldn't open your gallery." };
+    return {
+      ok: false,
+      error: e?.message || "Couldn't open your gallery.",
+    };
   }
 
   if (result.canceled || !result.assets?.length) {
@@ -62,237 +147,358 @@ export async function pickAndUploadStory(
   const form = new FormData();
 
   // ==========================================
-  // 🎬 VIDEO (Always open editor first)
+  // VIDEO — TRIM, CHECK SIZE, CONFIRM & UPLOAD
   // ==========================================
+
   if (isVideo) {
-    const hasEditorApi =
-      showEditor &&
-      VideoTrimModule &&
-      typeof VideoTrimModule.showEditor === "function" &&
-      typeof VideoTrimModule.onFinishTrimming === "function" &&
-      typeof VideoTrimModule.onCancelTrimming === "function";
+    if (typeof showEditorFn !== "function") {
+      return {
+        ok: false,
+        error:
+          "Video editor is unavailable. Please rebuild the development app.",
+      };
+    }
 
-    if (hasEditorApi) {
-      try {
-        const VideoTrim = VideoTrimModule;
-        let videoUriToProcess = a.uri;
+    try {
+      const hasNewArchEvents =
+        typeof VideoTrimDefault?.onFinishTrimming === "function";
 
-        // 1. ALWAYS open trim editor first
-        const trimmedVideo = await new Promise<any>((resolve, reject) => {
-          let settled = false;
-          const done = (v: any) => {
-            if (settled) return;
-            settled = true;
-            try {
-              finishSub.remove();
-            } catch {}
-            try {
-              cancelSub.remove();
-            } catch {}
-            resolve(v);
-          };
-          const fail = (e: any) => {
-            if (settled) return;
-            settled = true;
-            try {
-              finishSub.remove();
-            } catch {}
-            try {
-              cancelSub.remove();
-            } catch {}
-            reject(e);
-          };
+      const nativeMod = NativeModules?.VideoTrim;
 
-          const finishSub = VideoTrim.onFinishTrimming((event: any) => {
-            if (event?.outputPath) {
-              done({
-                trimmedUri: event.outputPath,
-                trimmedDuration: event.duration,
-              });
-            } else {
-              fail(new Error("No output path returned"));
-            }
-          });
-
-          const cancelSub = VideoTrim.onCancelTrimming(() => done(null));
-
-          VideoTrim.showEditor(videoUriToProcess, {
-            maxDuration: MAX_VIDEO_SECONDS,
-            minDuration: 1,
-          }).catch((err: any) => fail(err));
-        });
-
-        if (!trimmedVideo) return { ok: false, canceled: true };
-
-        // 2. AFTER editor: check size
-        let file = new File(trimmedVideo.trimmedUri);
-        const editedSize = file.size || 0;
-
-        if (editedSize > MAX_VIDEO_BYTES) {
-          const sizeInMB = (editedSize / (1024 * 1024)).toFixed(1);
-
-          const shouldCompress = await new Promise<boolean>((resolve) => {
-            Alert.alert(
-              "Video Too Large",
-              `This video is ${sizeInMB} MB after editing. Maximum is 20 MB. Compress it to upload?`,
-              [
-                {
-                  text: "Cancel",
-                  style: "cancel",
-                  onPress: () => resolve(false),
-                },
-                { text: "Compress", onPress: () => resolve(true) },
-              ],
-            );
-          });
-
-          if (!shouldCompress) return { ok: false, canceled: true };
-
-          onProgress?.({ stage: "compressing", kind: "video" });
-          let compressedResult: any;
-          try {
-            if (typeof VideoTrim.compress !== "function") {
-              throw new Error(
-                "Your current video trimmer library does not support compression. Please update react-native-video-trim, or trim the video shorter.",
-              );
-            }
-            compressedResult = await VideoTrim.compress(
-              trimmedVideo.trimmedUri,
-              {
-                quality: "medium",
-              },
-            );
-          } finally {
-            onProgress?.(null);
-          }
-
-          const outPath =
-            compressedResult?.outputPath ||
-            compressedResult?.path ||
-            (typeof compressedResult === "string" ? compressedResult : null);
-
-          if (!outPath) {
-            return { ok: false, error: "Compression did not return a file." };
-          }
-
-          file = new File(outPath);
-          if (file.size && file.size > MAX_VIDEO_BYTES) {
-            return {
-              ok: false,
-              error:
-                "The video is still too large after compression (max 20 MB).",
-            };
-          }
-        }
-
-        form.append("file", file as any);
-        form.append(
-          "duration",
-          String(Math.round(trimmedVideo.trimmedDuration || 0)),
-        );
-      } catch (err: any) {
-        console.log("Video processing error:", err);
-        onProgress?.(null);
-        const msg =
-          typeof err === "string"
-            ? err
-            : err?.message || "Failed to process video.";
-        return { ok: false, error: msg };
-      }
-    } else {
-      // Fallback (Expo Go / no native module)
-      console.log("Skipping video trim (module not available).");
-      const size = a.fileSize ?? new File(a.uri).size ?? 0;
-      if (size > MAX_VIDEO_BYTES) {
+      if (!hasNewArchEvents && !nativeMod) {
         return {
           ok: false,
           error:
-            "Video too large (max 20 MB). Compression/trimming require the full app build.",
+            "Video trimming events are unavailable. Please rebuild the development app.",
         };
       }
-      const file = new File(a.uri);
-      form.append("file", file as any);
-      form.append("duration", String(Math.round((a.duration ?? 0) / 1000)));
+
+      const trimmedVideo = await new Promise<any>((resolve, reject) => {
+        let settled = false;
+        let subs: any[] = [];
+        let timeout: ReturnType<typeof setTimeout> | null = null;
+
+        const cleanup = () => {
+          subs.forEach((s) => {
+            try {
+              s?.remove?.();
+            } catch {}
+          });
+
+          subs = [];
+
+          if (timeout) {
+            clearTimeout(timeout);
+            timeout = null;
+          }
+        };
+
+        const done = (value: any) => {
+          if (settled) return;
+
+          settled = true;
+          cleanup();
+          resolve(value);
+        };
+
+        const fail = (error: any) => {
+          if (settled) return;
+
+          settled = true;
+          cleanup();
+          reject(error);
+        };
+
+        const onFinish = (event: any) => {
+          console.log("[VT] Trim finished:", event);
+
+          const outputPath =
+            event?.outputPath || event?.path || event?.output || event?.uri;
+
+          if (!outputPath) {
+            fail(new Error("Video editor did not return the trimmed file."));
+            return;
+          }
+
+          // react-native-video-trim reports duration in milliseconds.
+          const rawDuration = Number(event?.duration) || 0;
+
+          const durationMs =
+            rawDuration > 0
+              ? rawDuration
+              : Number(event?.endTime) > Number(event?.startTime)
+                ? Number(event.endTime) - Number(event.startTime)
+                : Number(a.duration) || 0;
+
+          if (!durationMs || durationMs <= 0) {
+            fail(new Error("Could not determine the trimmed video duration."));
+            return;
+          }
+
+          if (durationMs > MAX_VIDEO_SECONDS * 1000) {
+            fail(
+              new Error(
+                "The trimmed video exceeds the 30-second story limit. Please trim it again.",
+              ),
+            );
+            return;
+          }
+
+          done({
+            trimmedUri: outputPath,
+            durationSeconds: Math.ceil(durationMs / 1000),
+          });
+        };
+
+        const onCancel = () => {
+          console.log("[VT] User cancelled video editing.");
+          done(null);
+        };
+
+        const onError = (event: any) => {
+          console.log("[VT] Video editor error:", event);
+
+          fail(
+            new Error(
+              event?.message || "Video trimming failed. Please try again.",
+            ),
+          );
+        };
+
+        try {
+          if (hasNewArchEvents) {
+            const addEvent = (name: string, handler: (event: any) => void) => {
+              const fn = VideoTrimDefault?.[name];
+
+              if (typeof fn === "function") {
+                const subscription = fn.call(VideoTrimDefault, handler);
+
+                if (subscription?.remove) {
+                  subs.push(subscription);
+                }
+              }
+            };
+
+            addEvent("onFinishTrimming", onFinish);
+            addEvent("onCancel", onCancel);
+            addEvent("onCancelTrimming", onCancel);
+            addEvent("onError", onError);
+          } else {
+            const emitter = new NativeEventEmitter(nativeMod);
+
+            subs.push(
+              emitter.addListener("VideoTrim", (event: any) => {
+                console.log("[VT] Native event:", event);
+
+                const name = event?.name || event?.event || "";
+
+                if (name === "onFinishTrimming" || !!event?.outputPath) {
+                  onFinish(event);
+                } else if (
+                  name === "onCancel" ||
+                  name === "onCancelTrimming" ||
+                  name === "cancel"
+                ) {
+                  onCancel();
+                } else if (name === "onError" || name === "error") {
+                  onError(event);
+                }
+              }),
+            );
+          }
+
+          timeout = setTimeout(
+            () => {
+              fail(
+                new Error(
+                  "Video trimming timed out. Please try another video.",
+                ),
+              );
+            },
+            5 * 60 * 1000,
+          );
+
+          showEditorFn(a.uri, {
+            maxDuration: MAX_VIDEO_SECONDS * 1000,
+            minDuration: 1000,
+            enablePreciseTrimming: true,
+            trimmingText: "Preparing your story video...",
+          });
+        } catch (error: any) {
+          fail(error);
+        }
+      });
+
+      if (!trimmedVideo) {
+        return { ok: false, canceled: true };
+      }
+
+      // ==========================================
+      // CHECK THE ACTUAL TRIMMED VIDEO FILE
+      // ==========================================
+
+      const trimmedUri = normalizeVideoUri(trimmedVideo.trimmedUri);
+      const finalFile = getVideoFile(trimmedUri);
+
+      console.log("[VT] Trimmed video:", {
+        uri: finalFile.uri,
+        size: getFileSizeMB(finalFile) + " MB",
+        duration: trimmedVideo.durationSeconds,
+      });
+
+      // ==========================================
+      // REJECT VIDEO ABOVE 50 MB — NO COMPRESSION
+      // ==========================================
+
+      if (finalFile.size > MAX_VIDEO_BYTES) {
+        Alert.alert(
+          "Video Too Large",
+          `Your trimmed video is ${getFileSizeMB(finalFile)} MB. The maximum video size allowed is 50 MB. Please trim it shorter or choose another video.`,
+          [{ text: "OK" }],
+        );
+
+        return {
+          ok: false,
+          error: "Video exceeds the maximum 50 MB upload limit.",
+        };
+      }
+
+      // ==========================================
+      // ASK BEFORE UPLOADING THE TRIMMED VIDEO
+      // ==========================================
+
+      const shouldUpload = await confirmVideoUpload(getFileSizeMB(finalFile));
+
+      if (!shouldUpload) {
+        return { ok: false, canceled: true };
+      }
+
+      // Only append the video after the user confirms.
+      form.append("file", finalFile as any);
+      form.append("duration", String(trimmedVideo.durationSeconds));
+
+      console.log("[VT] Ready for story upload:", {
+        uri: finalFile.uri,
+        size: getFileSizeMB(finalFile) + " MB",
+        duration: trimmedVideo.durationSeconds,
+      });
+    } catch (err: any) {
+      console.log("[VT] Video processing failed:", err);
+
+      onProgress?.(null);
+
+      return {
+        ok: false,
+        error: err?.message || "Failed to trim or process the video.",
+      };
     }
   }
 
   // ==========================================
-  // 🖼️ IMAGE
+  // IMAGE — 30 MB LIMIT, EXISTING PROCESSING
   // ==========================================
   else {
     try {
-      // 1. Check ORIGINAL size first — so we tell the user the real size
+      // Check original image size before processing.
       const originalFile = new File(a.uri);
       const originalSize = originalFile.size || a.fileSize || 0;
 
       if (originalSize > MAX_IMAGE_BYTES) {
-        const sizeInMB = (originalSize / (1024 * 1024)).toFixed(1);
+        Alert.alert(
+          "Image Too Large",
+          `This image is ${(originalSize / (1024 * 1024)).toFixed(1)} MB. The maximum image size allowed is 30 MB. Please choose a smaller image.`,
+          [{ text: "OK" }],
+        );
 
-        const userWantsToCompress = await new Promise<boolean>((resolve) => {
-          Alert.alert(
-            "Image Too Large",
-            `This image is ${sizeInMB} MB (limit 20 MB). Compress it to upload?`,
-            [
-              {
-                text: "Cancel",
-                style: "cancel",
-                onPress: () => resolve(false),
-              },
-              { text: "Compress", onPress: () => resolve(true) },
-            ],
-          );
-        });
-
-        if (!userWantsToCompress) return { ok: false, canceled: true };
+        return {
+          ok: false,
+          error: "Image exceeds the maximum 30 MB upload limit.",
+        };
       }
 
-      // 2. Always apply light compression/limit (high quality)
+      // Keep your existing image resizing and compression.
       onProgress?.({ stage: "compressing", kind: "image" });
+
       let finalFile: File;
+
       try {
         const manipulated = await ImageManipulator.manipulateAsync(
           a.uri,
           [{ resize: { width: 1080 } }],
-          { compress: 0.8, format: ImageManipulator.SaveFormat.JPEG },
+          {
+            compress: 0.8,
+            format: ImageManipulator.SaveFormat.JPEG,
+          },
         );
+
         finalFile = new File(manipulated.uri);
 
-        // 3. If still > limit, heavy-compress
         if (finalFile.size && finalFile.size > MAX_IMAGE_BYTES) {
           const highlyCompressed = await ImageManipulator.manipulateAsync(
             a.uri,
             [{ resize: { width: 800 } }],
-            { compress: 0.5, format: ImageManipulator.SaveFormat.JPEG },
+            {
+              compress: 0.5,
+              format: ImageManipulator.SaveFormat.JPEG,
+            },
           );
+
           finalFile = new File(highlyCompressed.uri);
         }
       } finally {
         onProgress?.(null);
       }
 
-      if (finalFile!.size && finalFile!.size > MAX_IMAGE_BYTES) {
+      if (!finalFile!.exists || finalFile!.size <= 0) {
         return {
           ok: false,
-          error:
-            "Image is still too large after compression. Please choose a smaller image.",
+          error: "Image file is missing or empty.",
         };
       }
 
-      form.append("file", finalFile as any);
+      if (finalFile!.size > MAX_IMAGE_BYTES) {
+        Alert.alert(
+          "Image Too Large",
+          "The processed image is still above the 30 MB limit. Please choose another image.",
+          [{ text: "OK" }],
+        );
+
+        return {
+          ok: false,
+          error: "Image exceeds the maximum 30 MB upload limit.",
+        };
+      }
+
+      // Ask for confirmation before uploading the cropped image.
+      const shouldUpload = await confirmImageUpload();
+
+      if (!shouldUpload) {
+        return { ok: false, canceled: true };
+      }
+
+      form.append("file", finalFile! as any);
     } catch (err: any) {
-      console.log("Image resize error:", err);
+      console.log("[Story] Image resize error:", err);
+
       onProgress?.(null);
-      return { ok: false, error: "Failed to process image." };
+
+      return {
+        ok: false,
+        error: err?.message || "Failed to process image.",
+      };
     }
   }
 
   // ==========================================
-  // 🚀 UPLOAD
+  // UPLOAD — KEEP THE EXISTING BACKEND REQUEST
   // ==========================================
+
   const controller = new AbortController();
+
+  // Allow more time for uploads up to 50 MB on slower connections.
   const timer = setTimeout(
     () => controller.abort(),
-    isVideo ? 120_000 : 60_000,
+    isVideo ? 10 * 60 * 1000 : 3 * 60 * 1000,
   );
 
   try {
@@ -303,25 +509,43 @@ export async function pickAndUploadStory(
       signal: controller.signal,
     });
 
-    const text = await res.text();
+    const responseText = await res.text();
+
     let data: any;
+
     try {
-      data = JSON.parse(text);
+      data = JSON.parse(responseText);
     } catch {
       data = {};
     }
 
-    if (res.status === 401) return { ok: false, error: "Session expired." };
-    if (!res.ok)
+    if (res.status === 401) {
+      return { ok: false, error: "Session expired." };
+    }
+
+    if (!res.ok) {
+      console.log("[Story] Upload failed:", res.status, data);
+
       return {
         ok: false,
         error: data?.error || `Upload failed (HTTP ${res.status})`,
       };
+    }
+
     return { ok: true, data };
   } catch (e: any) {
-    if (e?.name === "AbortError")
-      return { ok: false, error: "Upload timed out." };
-    return { ok: false, error: e?.message || "Network error." };
+    if (e?.name === "AbortError") {
+      return {
+        ok: false,
+        error:
+          "Upload timed out. Please check your internet connection and try again.",
+      };
+    }
+
+    return {
+      ok: false,
+      error: e?.message || "Network error.",
+    };
   } finally {
     clearTimeout(timer);
   }
