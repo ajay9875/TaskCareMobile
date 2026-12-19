@@ -11,6 +11,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Avatar from "../components/Avatar";
 import { useCaptionPrompt } from "../components/CaptionPrompt";
 import StoryViewer from "../components/StoryViewer"; // Added
+import { ReelsProvider } from "../context/ReelsContext";
 import { ThemeProvider, useTheme } from "../context/ThemeContext";
 import { authAlerts } from "../utils/authAlerts";
 import { getActiveChatTeam } from "../utils/chatPresence";
@@ -759,6 +760,22 @@ function MainLayout() {
           <View
             style={[styles.dialogBox, isDark && { backgroundColor: "#1E293B" }]}
           >
+            {/* 🚨 NEW: Close button at top-right */}
+            <TouchableOpacity
+              onPress={() => {
+                if (avatarBusy || storyBusy || isDeletingStory) return;
+                setHeaderModalVisible(false);
+              }}
+              style={styles.profileCloseBtn}
+              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+            >
+              <Ionicons
+                name="close"
+                size={22}
+                color={isDark ? "#94A3B8" : "#64748B"}
+              />
+            </TouchableOpacity>
+
             {isLoggedIn ? (
               <>
                 <View style={styles.profileHeader}>
@@ -1846,7 +1863,9 @@ export default function Layout() {
   return (
     <ThemeProvider>
       <AuthProvider>
-        <MainLayout />
+        <ReelsProvider>
+          <MainLayout />
+        </ReelsProvider>
       </AuthProvider>
     </ThemeProvider>
   );
@@ -2283,5 +2302,16 @@ const styles = StyleSheet.create({
     color: "#FFFFFF",
     fontWeight: "700",
     fontSize: 14,
+  },
+  profileCloseBtn: {
+    position: "absolute",
+    top: 12,
+    right: 12,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: "center",
+    justifyContent: "center",
+    zIndex: 10,
   },
 });
