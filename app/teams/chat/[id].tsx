@@ -7,6 +7,8 @@ import * as ImagePicker from "expo-image-picker";
 import * as MediaLibrary from "expo-media-library";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import * as Sharing from "expo-sharing";
+// Add this import at the top of app/teams/chat/[id].tsx
+import StoryViewer from "../../../components/StoryViewer";
 import {
   type ComponentProps,
   useCallback,
@@ -132,6 +134,13 @@ type Message = {
   deleted_at?: string | null;
   attachment?: Attachment | null;
   reply_to?: ReplyRef | null;
+  story?: {
+    id: number;
+    user_id: number;
+    name: string;
+    thumb?: string | null;
+    caption?: string | null;
+  } | null;
   mentions?: MemberLite[];
   read_by_other?: boolean;
 };
@@ -919,6 +928,11 @@ export default function TeamChatScreen() {
 
   const REACTIONS = ["❤️", "😂", "😮", "😢", "👏", "🔥"];
   const [reactionMsg, setReactionMsg] = useState<Message | null>(null);
+
+  const [storyViewerVisible, setStoryViewerVisible] = useState(false);
+  const [storyViewerGroups, setStoryViewerGroups] = useState<any[]>([]);
+  const [storyViewerStart, setStoryViewerStart] = useState(0);
+  const [storyViewerStoryId, setStoryViewerStoryId] = useState<number | undefined>();
 
   // Extract avatar params
   const initialAvatarUrl = Array.isArray(params.avatar_url)
@@ -1817,6 +1831,33 @@ export default function TeamChatScreen() {
       });
   };
 
+  const openStoryFromMessage = useCallback(
+    async (storyId: number, ownerId: number) => {
+      try {
+        const res = await fetch(`${API_BASE}/stories`, { credentials: "include" });
+        const data = await res.json();
+        const groups = (data.groups ?? []).filter((g: any) => g.stories?.length);
+        const gIdx = groups.findIndex(
+          (g: any) => Number(g.user_id) === Number(ownerId),
+        );
+        const exists =
+          gIdx !== -1 &&
+          groups[gIdx].stories.some((s: any) => Number(s.id) === Number(storyId));
+        if (!exists) {
+          Alert.alert("Story unavailable", "This story has expired or was deleted.");
+          return;
+        }
+        setStoryViewerGroups(groups);
+        setStoryViewerStart(gIdx);
+        setStoryViewerStoryId(storyId);
+        setStoryViewerVisible(true);
+      } catch {
+        Alert.alert("Couldn't open story", "Please try again.");
+      }
+    },
+    [],
+  );
+
   const onScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
     const y = e.nativeEvent.contentOffset.y;
     nearBottomRef.current = y < 120;
@@ -1891,33 +1932,77 @@ export default function TeamChatScreen() {
               item.isLastInGroup && !isMe && styles.bubbleThemLast,
             ]}
           >
-            {m.reply_to && !deleted && (
+
+          {m.reply_to && !deleted && (
+            (m.reply_to as any).story_id ? (
+              // 🟢 STORY REPLY CARD
+              <TouchableOpacity
+                activeOpacity={0.8}
+                onPress={() => {
+                  const r = m.reply_to as any;
+                  if (r.story_id && r.user_id) {
+                    openStoryFromMessage(Number(r.story_id), Number(r.user_id));
+                  }
+                }}
+                onLongPress={longPress}
+                style={[
+                  styles.quote,
+                  isMe ? styles.quoteMe : styles.quoteThem,
+                  {
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 10,
+                    paddingVertical: 8,
+                    paddingHorizontal: 10,
+                    width: 240,
+                    maxWidth: "100%",
+                  },
+                ]}
+              >
+                {/* Story Thumbnail preview */}
+                {(m.reply_to as any).story_thumb ? (
+                  <Image
+                    source={{ uri: (m.reply_to as any).story_thumb }}
+                    style={{ width: 48, height: 60, borderRadius: 6, backgroundColor: "#333" }}
+                    resizeMode="cover"
+                  />
+                ) : (
+                  <View style={{ width: 40, height: 52, borderRadius: 6, backgroundColor: "#333", alignItems: "center", justifyContent: "center" }}>
+                    <Ionicons name="image-outline" size={20} color="#fff" />
+                  </View>
+                )}
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text style={[styles.quoteName, isMe && styles.quoteNameMe]} numberOfLines={1}>
+                    {Number(m.reply_to.user_id) === Number(user?.id) ? "You" : m.reply_to.name}
+                  </Text>
+                  <Text style={[styles.quoteBody, isMe && styles.quoteBodyMe]} numberOfLines={2}>
+                    {(m.reply_to as any).story_caption ||
+                      ((m.reply_to as any).story_media_type === "video" ? "🎥 Video" : "📷 Photo")}
+                  </Text>
+                  <Text style={{ fontSize: 10, color: isMe ? ON_ACCENT_MUTED : colors.textMuted, marginTop: 2 }}>
+                    {(m.reply_to as any).story_available === false
+                      ? "Story expired"
+                      : "Tap to view story"}
+                  </Text>
+                </View>
+              </TouchableOpacity>
+            ) : (
+              // 🔵 NORMAL MESSAGE REPLY (existing logic)
               <TouchableOpacity
                 activeOpacity={0.7}
                 onPress={() => scrollToMessage(m.reply_to!.id)}
                 onLongPress={longPress}
                 style={[styles.quote, isMe ? styles.quoteMe : styles.quoteThem]}
               >
-                <Text
-                  style={[styles.quoteName, isMe && styles.quoteNameMe]}
-                  numberOfLines={1}
-                >
-                  {Number(m.reply_to.user_id) === Number(user?.id)
-                    ? "You"
-                    : m.reply_to.name}
+                <Text style={[styles.quoteName, isMe && styles.quoteNameMe]} numberOfLines={1}>
+                  {Number(m.reply_to.user_id) === Number(user?.id) ? "You" : m.reply_to.name}
                 </Text>
-                <Text
-                  style={[
-                    styles.quoteBody,
-                    isMe && styles.quoteBodyMe,
-                    m.reply_to.deleted && { fontStyle: "italic" },
-                  ]}
-                  numberOfLines={2}
-                >
+                <Text style={[styles.quoteBody, isMe && styles.quoteBodyMe, m.reply_to.deleted && { fontStyle: "italic" }]} numberOfLines={2}>
                   {m.reply_to.deleted ? "Message deleted" : m.reply_to.body}
                 </Text>
               </TouchableOpacity>
-            )}
+            )
+          )}
 
             {deleted ? (
               <Text style={[styles.deletedText, isMe && styles.deletedTextMe]}>
@@ -2559,6 +2644,14 @@ export default function TeamChatScreen() {
           </View>
         )}
       </KeyboardAvoidingView>
+      <StoryViewer
+        visible={storyViewerVisible}
+        groups={storyViewerGroups}
+        startGroup={storyViewerStart}
+        startStoryId={storyViewerStoryId}
+        onClose={() => setStoryViewerVisible(false)}
+        onChanged={() => {}}
+      />
     </View>
   );
 }

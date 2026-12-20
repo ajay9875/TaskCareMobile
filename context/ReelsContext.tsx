@@ -249,9 +249,20 @@ const YT_JS = `
     var s = doc.createElement('style');
     s.id = '__fwycss';
     s.textContent =
+    // Hide YouTube chrome
     'ytm-pivot-bar-renderer,ytm-mobile-topbar-renderer,ytm-app-promo-renderer,' +
     'ytm-upsell-dialog-renderer,ytm-promoted-sparkles-web-renderer,' +
     '.mobile-topbar-header,.pivot-bar-renderer{display:none!important}' +
+    // Hide YouTube Shorts header (logo + search + 3 dots)
+    'ytm-shorts-header,ytm-header-bar,ytm-mobile-topbar,' +
+    'ytm-shorts-header-view-model,ytm-shorts-topbar,' +
+    '.shorts-header,.mobile-topbar-header,' +
+    'ytm-shorts-video-lockup-view-model>header,' +
+    'ytm-shorts-lockup-view-model>div>header,' +
+    'ytm-shorts-container header,' +
+    '.YtShortsHeaderViewModelHost,' +
+    'ytm-shorts-header-host' +
+    '{display:none!important;visibility:hidden!important;opacity:0!important}' +
     // Hide YouTube's own progress bar so only our custom bar shows
     '.ytp-chrome-bottom,.ytp-progress-bar,' +
     '.YtProgressBarLineProgressBarPlayed,' +
@@ -324,6 +335,46 @@ const YT_JS = `
     } catch (e) {}
   }
   setInterval(hideAppPrompt, 500);
+
+  /* ---- Hide YouTube Shorts header (logo, search, 3 dots) ---- */
+  function hideShortsHeader() {
+    try {
+      // Method 1: hide any element containing the YouTube logo in the top area
+      var headerEls = doc.querySelectorAll(
+        'ytm-mobile-topbar-renderer, ytm-shorts-header, ytm-header-bar, ' +
+        'header, [role="banner"], ytm-mobile-topbar'
+      );
+      for (var i = 0; i < headerEls.length; i++) {
+        var el = headerEls[i];
+        var rect = el.getBoundingClientRect();
+        // Only hide headers near the top of the viewport
+        if (rect.top < 100 && rect.height < 100) {
+          el.style.setProperty('display', 'none', 'important');
+        }
+      }
+
+      // Method 2: hide the YouTube logo link in the top area
+      var logoLinks = doc.querySelectorAll('a[href="/"], a[title="YouTube"]');
+      for (var j = 0; j < logoLinks.length; j++) {
+        var link = logoLinks[j];
+        var r = link.getBoundingClientRect();
+        if (r.top < 100) {
+          // Walk up to the containing header
+          var parent = link.parentElement;
+          for (var k = 0; k < 4 && parent; k++) {
+            if (parent.tagName === 'HEADER' || parent.tagName === 'YTM-HEADER-BAR' ||
+                parent.tagName === 'YTM-MOBILE-TOPBAR-RENDERER' ||
+                parent.getAttribute('role') === 'banner') {
+              parent.style.setProperty('display', 'none', 'important');
+              break;
+            }
+            parent = parent.parentElement;
+          }
+        }
+      }
+    } catch (e) {}
+  }
+  setInterval(hideShortsHeader, 500);
 
   doc.addEventListener('click', function (e) {
     var el = e.target && e.target.closest ? e.target.closest('a, button, [role="button"]') : null;

@@ -68,7 +68,7 @@ function rankBadge(rank: number, isDark: boolean) {
 }
 
 function buildRanked(list: any[] | undefined, mode: "daily" | "monthly") {
-  const active = (list ?? []).filter((i) => (i.steps ?? 0) > 0);
+  const active = (list ?? []);
   let lastKey = "";
   let lastRank = 0;
   return active.map((item, idx) => {

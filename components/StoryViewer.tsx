@@ -73,6 +73,7 @@ const firstUnseen = (g?: StoryGroup) => {
 type Props = {
   visible: boolean;
   groups: StoryGroup[];
+  startStoryId?: number;
   startGroup: number;
   onClose: () => void;
   onChanged?: () => void;
@@ -82,6 +83,7 @@ export default function StoryViewer({
   visible,
   groups,
   startGroup,
+  startStoryId,  
   onClose,
   onChanged,
 }: Props) {
@@ -176,15 +178,18 @@ export default function StoryViewer({
   useEffect(() => {
     if (!visible) return;
     setGi(startGroup);
-    setSi(firstUnseen(groups[startGroup]));
+    const idx = startStoryId
+      ? (groups[startGroup]?.stories.findIndex((x) => x.id === startStoryId) ?? -1)
+      : -1;
+    setSi(idx >= 0 ? idx : firstUnseen(groups[startGroup]));
     setSheetOpen(false);
     setReplyText("");
     setReplyFocused(false);
     setSending(false);
     setSentFlash(null);
     viewedRef.current = new Set();
-  }, [visible, startGroup]);
-
+  }, [visible, startGroup, startStoryId]);
+  
   // new story shown: reset bar + report the view
   useEffect(() => {
     if (!visible || !story) return;
