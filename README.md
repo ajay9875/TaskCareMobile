@@ -77,8 +77,8 @@ yarn expo start
 
 # 2. To create a new apk file at expo run below command
 
-npx expo prebuild --clean
-npx expo prebuild --platform android
+yarn expo prebuild --clean --platform android
+yarn expo run:android
 
 # or use below
 

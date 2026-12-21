@@ -2,7 +2,7 @@
   "expo": {
     "name": "FitWisely",
     "slug": "TaskCareMobile",
-    "version": "1.2.6",
+    "version": "1.2.7",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "taskcaremobile",
@@ -11,7 +11,10 @@
       "supportsTablet": true,
       "bundleIdentifier": "com.ajay.taskcare360",
       "infoPlist": {
-        "UIBackgroundModes": ["fetch", "processing"],
+        "UIBackgroundModes": [
+          "fetch",
+          "processing"
+        ],
         "NSMotionUsageDescription": "Allow FitWisely to track your steps even when the app is closed.",
         "ITSAppUsesNonExemptEncryption": false
       }
@@ -24,6 +27,7 @@
         "WAKE_LOCK",
         "FOREGROUND_SERVICE",
         "FOREGROUND_SERVICE_HEALTH",
+        "FOREGROUND_SERVICE_MEDIA_PLAYBACK",
         "POST_NOTIFICATIONS",
         "SCHEDULE_EXACT_ALARM",
         "android.permission.ACTIVITY_RECOGNITION",
@@ -43,7 +47,10 @@
         },
         {
           "action": "VIEW",
-          "category": ["BROWSABLE", "DEFAULT"],
+          "category": [
+            "BROWSABLE",
+            "DEFAULT"
+          ],
           "data": {
             "scheme": "taskcaremobile",
             "host": "login"
@@ -51,7 +58,10 @@
         },
         {
           "action": "VIEW",
-          "category": ["BROWSABLE", "DEFAULT"],
+          "category": [
+            "BROWSABLE",
+            "DEFAULT"
+          ],
           "data": {
             "scheme": "taskcaremobile",
             "host": "support"
@@ -59,7 +69,10 @@
         },
         {
           "action": "VIEW",
-          "category": ["BROWSABLE", "DEFAULT"],
+          "category": [
+            "BROWSABLE",
+            "DEFAULT"
+          ],
           "data": {
             "scheme": "taskcaremobile",
             "host": "dashboard"
@@ -67,7 +80,10 @@
         },
         {
           "action": "VIEW",
-          "category": ["BROWSABLE", "DEFAULT"],
+          "category": [
+            "BROWSABLE",
+            "DEFAULT"
+          ],
           "data": {
             "scheme": "taskcaremobile",
             "host": "teams"
@@ -125,13 +141,26 @@
       ],
       "expo-sharing",
       "expo-video",
-      "expo-status-bar"
+      "expo-status-bar",
+      [
+        "expo-audio",
+        {
+          "enableBackgroundPlayback": true
+        }
+      ],
+      [
+        "expo-document-picker",
+        {
+          "iCloudContainerEnvironment": "Production"
+        }
+      ],
+      "expo-asset"
     ],
     "extra": {
       "eas": {
         "projectId": "f10f38af-0647-45b5-9870-484ef77bd853"
       },
-      "updateDescription": "Added native video trimming/compression support for stories, fixed pause/resume, 20MB image limit, and improved story deletion UX"
+      "updateDescription": "Added B2 music library with admin upload, official/personal playlists, full player controls, and background playback"
     },
     "runtimeVersion": {
       "policy": "appVersion"

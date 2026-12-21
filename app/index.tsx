@@ -64,6 +64,10 @@ type PublicStats = {
   total_teams: number;
   total_api_calls: number;
   total_reel_seconds: number;
+  total_music_tracks: number;
+  total_music_playlists: number;
+  official_music_playlists: number;
+  total_track_likes: number;
   display: {
     total_users: string;
     total_steps: string;
@@ -71,6 +75,10 @@ type PublicStats = {
     total_teams: string;
     total_api_calls: string;
     total_reel_time: string;
+    total_music_tracks: string;
+    total_music_playlists: string;
+    official_music_playlists: string;
+    total_track_likes: string;
   };
 };
 
@@ -156,19 +164,29 @@ export default function LandingScreen() {
           total_teams: Number(data.total_teams) || 0,
           total_api_calls: Number(data.total_api_calls) || 0,
           total_reel_seconds: Number(data.total_reel_seconds) || 0,
+          total_music_tracks: Number(data.total_music_tracks) || 0,
+          total_music_playlists: Number(data.total_music_playlists) || 0,
+          official_music_playlists: Number(data.official_music_playlists) || 0,
+          total_track_likes: Number(data.total_track_likes) || 0,
           display: {
-            total_users:
-              data.display?.total_users ?? String(data.total_users ?? 0),
-            total_steps:
-              data.display?.total_steps ?? String(data.total_steps ?? 0),
+            total_users: data.display?.total_users ?? String(data.total_users ?? 0),
+            total_steps: data.display?.total_steps ?? String(data.total_steps ?? 0),
             tasks_handled:
               data.display?.tasks_handled ?? String(data.tasks_handled ?? 0),
-            total_teams:
-              data.display?.total_teams ?? String(data.total_teams ?? 0),
+            total_teams: data.display?.total_teams ?? String(data.total_teams ?? 0),
             total_api_calls:
-              data.display?.total_api_calls ??
-              String(data.total_api_calls ?? 0),
+              data.display?.total_api_calls ?? String(data.total_api_calls ?? 0),
             total_reel_time: data.display?.total_reel_time ?? "0s",
+            total_music_tracks:
+              data.display?.total_music_tracks ?? String(data.total_music_tracks ?? 0),
+            total_music_playlists:
+              data.display?.total_music_playlists ??
+              String(data.total_music_playlists ?? 0),
+            official_music_playlists:
+              data.display?.official_music_playlists ??
+              String(data.official_music_playlists ?? 0),
+            total_track_likes:
+              data.display?.total_track_likes ?? String(data.total_track_likes ?? 0),
           },
         });
 
@@ -326,6 +344,32 @@ export default function LandingScreen() {
       edges={["left", "right"]}
       style={{ flex: 1, backgroundColor: isDark ? "#0F172A" : "#f8f9fa" }}
     >
+
+            <View
+        style={[
+          styles.bottomActionContainer,
+          isDark && { backgroundColor: "#1E293B", borderTopColor: "#334155" },
+        ]}
+      >
+        {isLoggedIn ? (
+          <TouchableOpacity
+            style={styles.dashboardBtn}
+            onPress={() => router.push("/dashboard")}
+          >
+            <Ionicons name="speedometer-outline" size={ms(20)} color="#fff" />
+            <Text style={styles.btnText}>Go to Dashboard</Text>
+          </TouchableOpacity>
+        ) : (
+          <TouchableOpacity
+            style={styles.guestLoginBtn}
+            onPress={() => setGuestDialogVisible(true)}
+          >
+            <Ionicons name="log-in-outline" size={ms(20)} color="#fff" />
+            <Text style={styles.btnText}>Get Started / Login</Text>
+          </TouchableOpacity>
+        )}
+      </View>
+
       <ScrollView
         style={{ flex: 1 }}
         contentContainerStyle={styles.scrollContainer}
@@ -398,97 +442,104 @@ export default function LandingScreen() {
 
         {/* ⭐ TRUST METRICS */}
         <View style={styles.statsGrid}>
-          {(publicStats?.total_steps ?? 0) > 0 &&
-            renderStat({
+          {[
+            publicStats?.total_steps && {
               key: "steps",
               accent: "#4ecca3",
-              icon: (
-                <Ionicons
-                  name="footsteps-outline"
-                  size={ms(18)}
-                  color="#4ecca3"
-                />
-              ),
-              value: publicStats!.display.total_steps,
+              icon: <Ionicons name="footsteps-outline" size={ms(18)} color="#4ecca3" />,
+              value: publicStats.display.total_steps,
               label: "Steps",
               caption: "Tracked",
-            })}
-
-          {(publicStats?.total_api_calls ?? 0) > 0 &&
-            renderStat({
+              sortValue: publicStats.total_steps,
+            },
+            publicStats?.total_api_calls && {
               key: "api",
               accent: "#8B5CF6",
-              icon: (
-                <MaterialCommunityIcons
-                  name="server-network"
-                  size={ms(18)}
-                  color="#8B5CF6"
-                />
-              ),
-              value: publicStats!.display.total_api_calls,
+              icon: <MaterialCommunityIcons name="server-network" size={ms(18)} color="#8B5CF6" />,
+              value: publicStats.display.total_api_calls,
               label: "API Calls",
               caption: "Handled",
-            })}
-
-          {(publicStats?.total_reel_seconds ?? 0) > 0 &&
-            renderStat({
+              sortValue: publicStats.total_api_calls,
+            },
+            publicStats?.total_reel_seconds && {
               key: "reels",
               accent: "#DB2777",
-              icon: (
-                <Ionicons
-                  name="play-circle-outline"
-                  size={ms(18)}
-                  color="#DB2777"
-                />
-              ),
-              value: publicStats!.display.total_reel_time,
+              icon: <Ionicons name="play-circle-outline" size={ms(18)} color="#DB2777" />,
+              value: publicStats.display.total_reel_time,
               label: "Reels",
               caption: "Watched",
               fitValue: true,
-            })}
-
-          {(publicStats?.total_users ?? 0) > 0 &&
-            renderStat({
+              sortValue: publicStats.total_reel_seconds,
+            },
+            publicStats?.total_users && {
               key: "users",
               accent: "#0300a8",
-              icon: (
-                <Ionicons
-                  name="people-outline"
-                  size={ms(18)}
-                  color={isDark ? "#818CF8" : "#4F46E5"}
-                />
-              ),
-              value: publicStats!.display.total_users,
+              icon: <Ionicons name="people-outline" size={ms(18)} color={isDark ? "#818CF8" : "#4F46E5"} />,
+              value: publicStats.display.total_users,
               label: "Users",
               caption: "Registered",
-            })}
-
-          {(publicStats?.total_teams ?? 0) > 0 &&
-            renderStat({
+              sortValue: publicStats.total_users,
+            },
+            publicStats?.total_teams && {
               key: "teams",
               accent: "#0EA5E9",
               icon: <Ionicons name="people" size={ms(18)} color="#0EA5E9" />,
-              value: publicStats!.display.total_teams,
+              value: publicStats.display.total_teams,
               label: "Teams",
               caption: "Active",
-            })}
-
-          {(publicStats?.tasks_handled ?? 0) > 0 &&
-            renderStat({
+              sortValue: publicStats.total_teams,
+            },
+            publicStats?.tasks_handled && {
               key: "tasks",
               accent: "#e67e22",
-              icon: (
-                <Ionicons
-                  name="briefcase-outline"
-                  size={ms(18)}
-                  color="#e67e22"
-                />
-              ),
-              value: publicStats!.display.tasks_handled,
+              icon: <Ionicons name="briefcase-outline" size={ms(18)} color="#e67e22" />,
+              value: publicStats.display.tasks_handled,
               label: "Tasks",
               caption: "Managed",
-            })}
+              sortValue: publicStats.tasks_handled,
+            },
+            publicStats?.total_music_tracks && {
+              key: "tracks",
+              accent: "#4ecca3",
+              icon: <Ionicons name="musical-notes-outline" size={ms(18)} color="#4ecca3" />,
+              value: publicStats.display.total_music_tracks,
+              label: "Music",
+              caption: "Tracks",
+              sortValue: publicStats.total_music_tracks,
+            },
+            publicStats?.total_music_playlists && {
+              key: "playlists",
+              accent: "#8B5CF6",
+              icon: <Ionicons name="albums-outline" size={ms(18)} color="#8B5CF6" />,
+              value: publicStats.display.total_music_playlists,
+              label: "Playlists",
+              caption: "Created",
+              sortValue: publicStats.total_music_playlists,
+            },
+            publicStats?.total_track_likes && {
+              key: "likes",
+              accent: "#EF4444",
+              icon: <Ionicons name="heart-outline" size={ms(18)} color="#EF4444" />,
+              value: publicStats.display.total_track_likes,
+              label: "Loved",
+              caption: "Tracks",
+              sortValue: publicStats.total_track_likes,
+            },
+            publicStats?.official_music_playlists && {
+              key: "official-playlists",
+              accent: "#4F46E5",
+              icon: <Ionicons name="star-outline" size={ms(18)} color="#4F46E5" />,
+              value: publicStats.display.official_music_playlists,
+              label: "Official",
+              caption: "Playlists",
+              sortValue: publicStats.official_music_playlists,
+            },
+          ]
+            .filter(Boolean)
+            .sort((a: any, b: any) => b.sortValue - a.sortValue)
+            .map((opts: any) => renderStat(opts))}
         </View>
+
         {/* Fitness Tracker Card */}
         <View
           style={[
@@ -1164,31 +1215,6 @@ export default function LandingScreen() {
         </View>
       </ScrollView>
 
-      <View
-        style={[
-          styles.bottomActionContainer,
-          isDark && { backgroundColor: "#1E293B", borderTopColor: "#334155" },
-        ]}
-      >
-        {isLoggedIn ? (
-          <TouchableOpacity
-            style={styles.dashboardBtn}
-            onPress={() => router.push("/dashboard")}
-          >
-            <Ionicons name="speedometer-outline" size={ms(20)} color="#fff" />
-            <Text style={styles.btnText}>Go to Dashboard</Text>
-          </TouchableOpacity>
-        ) : (
-          <TouchableOpacity
-            style={styles.guestLoginBtn}
-            onPress={() => setGuestDialogVisible(true)}
-          >
-            <Ionicons name="log-in-outline" size={ms(20)} color="#fff" />
-            <Text style={styles.btnText}>Get Started / Login</Text>
-          </TouchableOpacity>
-        )}
-      </View>
-
       <AuthDialog
         visible={isGuestDialogVisible}
         onClose={() => setGuestDialogVisible(false)}
@@ -1409,7 +1435,7 @@ function createStyles(
 
     bottomActionContainer: {
       paddingHorizontal: s(20),
-      paddingVertical: vs(15),
+      paddingVertical: vs(10),
       backgroundColor: "#fff",
       borderTopWidth: 1,
       borderTopColor: "#e9ecef",
@@ -1420,7 +1446,7 @@ function createStyles(
       alignItems: "center",
       justifyContent: "center",
       backgroundColor: "#0300a8",
-      padding: vs(14),
+      padding: vs(8),
       borderRadius: s(10),
       gap: s(6),
     },

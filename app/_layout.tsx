@@ -10,6 +10,7 @@ import * as Updates from "expo-updates";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Avatar from "../components/Avatar";
 import { useCaptionPrompt } from "../components/CaptionPrompt";
+import MiniPlayer from "../components/MiniPlayer";
 import StoryViewer from "../components/StoryViewer"; // Added
 import { ReelsProvider } from "../context/ReelsContext";
 import { ThemeProvider, useTheme } from "../context/ThemeContext";
@@ -20,6 +21,8 @@ import { storyEvents } from "../utils/storyEvents";
 import { pickAndUploadStory, ProgressState } from "../utils/storyUpload";
 
 import * as FileSystem from "expo-file-system/legacy";
+import FullPlayer from "../components/FullPlayer";
+import { MusicProvider, useMusic } from "../context/MusicContext";
 
 import {
   ActivityIndicator,
@@ -177,6 +180,30 @@ function MainLayout() {
       }
     } catch (e) {}
   }, [prefetchStoryMedia]); // Add the dependency
+
+  const music = useMusic();
+  const routedToMusicRef = useRef(false);
+
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", (next) => {
+      if (next === "active" && music.current && !routedToMusicRef.current) {
+        routedToMusicRef.current = true;
+        routerRef.current?.push("/music");
+        setTimeout(() => {
+          routedToMusicRef.current = false;
+        }, 2500);
+      }
+    });
+    return () => sub.remove();
+  }, [music.current]);
+
+  useEffect(() => {
+    if (!isLoggedIn) {
+      try {
+        music.stop();
+      } catch (e) {}
+    }
+  }, [isLoggedIn]);
 
   // Fetch stories when the app opens
   useEffect(() => {
@@ -531,6 +558,9 @@ function MainLayout() {
 
     try {
       try {
+        music.stop();
+      } catch (e) {}
+      try {
         await stopStepTracker();
       } catch (e) {}
       try {
@@ -721,8 +751,8 @@ function MainLayout() {
           <Stack.Screen name="teams/chat/[id]" />
           <Stack.Screen name="reels" />
           <Stack.Screen name="chats/index" />
+          <Stack.Screen name="music/index" />
         </Stack>
-
         <View
           style={[
             styles.footer,
@@ -739,9 +769,9 @@ function MainLayout() {
             isDark={isDark}
           />
           <NavItem
-            icon="list"
-            label="Tasks"
-            path="/dashboard"
+            icon="musical-notes"
+            label="Music"
+            path="/music"
             isDark={isDark}
           />
         </View>
@@ -961,6 +991,26 @@ function MainLayout() {
                       </Text>
                     </TouchableOpacity>
                   )}
+
+                  <TouchableOpacity
+                    style={styles.menuItem}
+                    onPress={() => {
+                      setHeaderModalVisible(false);
+                      router.push("/dashboard");
+                    }}
+                  >
+                    <MaterialCommunityIcons
+                      name="clipboard-list-outline"
+                      size={22}
+                      color="#F97316"
+                      style={{ marginRight: 14 }}
+                    />
+                    <Text
+                      style={[styles.menuText, isDark && { color: "#E2E8F0" }]}
+                    >
+                      Tasks
+                    </Text>
+                  </TouchableOpacity>
 
                   <TouchableOpacity
                     style={styles.menuItem}
@@ -1394,8 +1444,7 @@ function MainLayout() {
             <View
               style={[
                 styles.logoutStepRow,
-                styles.logoutLastStep,
-                isDark && { borderBottomColor: "transparent" },
+                isDark && { borderBottomColor: "#334155" },
               ]}
             >
               <View
@@ -1430,6 +1479,49 @@ function MainLayout() {
                 >
                   Steps taken while you are logged out will not be saved to your
                   account automatically.
+                </Text>
+              </View>
+            </View>
+            <View
+              style={[
+                styles.logoutStepRow,
+                styles.logoutLastStep,
+                isDark && { borderBottomColor: "transparent" },
+              ]}
+            >
+              <View
+                style={[
+                  styles.logoutStepNumber,
+                  isDark && { backgroundColor: "#0C4A6E" },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.logoutStepNumberText,
+                    isDark && { color: "#38BDF8" },
+                  ]}
+                >
+                  4
+                </Text>
+              </View>
+              <View style={styles.logoutStepContent}>
+                <Text
+                  style={[
+                    styles.logoutStepTitle,
+                    isDark && { color: "#E2E8F0" },
+                  ]}
+                >
+                  Music playback will stop
+                </Text>
+                <Text
+                  style={[
+                    styles.logoutStepDescription,
+                    isDark && { color: "#94A3B8" },
+                  ]}
+                >
+                  Any track currently playing will stop immediately and the
+                  music library, playlists and Loved Tracks will be unavailable
+                  until you sign in again.
                 </Text>
               </View>
             </View>
@@ -1863,9 +1955,13 @@ export default function Layout() {
   return (
     <ThemeProvider>
       <AuthProvider>
-        <ReelsProvider>
-          <MainLayout />
-        </ReelsProvider>
+        <MusicProvider>
+          <ReelsProvider>
+            <MainLayout />
+            <MiniPlayer />
+            <FullPlayer />
+          </ReelsProvider>
+        </MusicProvider>
       </AuthProvider>
     </ThemeProvider>
   );
