@@ -23,6 +23,9 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { cachedUri, prefetchGroups, prefetchStory } from "../utils/storyCache";
 import Avatar from "./Avatar";
 
+import { absoluteStreamUrl } from "../utils/musicApi";
+import { useStoryMusic } from "utils/useStoryMusic";
+
 const API_BASE = process.env.EXPO_PUBLIC_BASE_API;
 const STORY_MS = 5000;
 const REACTIONS = ["❤️", "😂", "😮", "😢", "👏", "🔥"];
@@ -37,6 +40,7 @@ type Story = {
   views?: number | null;
   media_type?: string;
   duration_seconds?: number | null;
+  track?: any;
 };
 export type StoryGroup = {
   user_id: number;
@@ -138,7 +142,19 @@ export default function StoryViewer({
 
   const durMs = isVideo
     ? videoMs || (story?.duration_seconds ?? 15) * 1000
-    : STORY_MS;
+    : story?.track ? 15000 : STORY_MS;
+
+  const musicUrl = story?.track ? absoluteStreamUrl(story.track) : null;
+
+  useStoryMusic(
+    musicUrl,
+    visible && imgReady && !paused && !deleting,
+    story?.id,
+  );
+
+  useEffect(() => {
+    if (isVideo) player.muted = !!musicUrl;
+  }, [player, isVideo, musicUrl]);
 
   useEffect(() => {
     if (!isVideo) return;

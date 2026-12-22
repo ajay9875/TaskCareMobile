@@ -15,6 +15,7 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
+import SearchBar from "../../components/SearchBar";
 import { useAuth } from "../../context/AuthContext";
 import { useTheme } from "../../context/ThemeContext";
 import {
@@ -22,6 +23,7 @@ import {
   fetchMusicPlaylists,
   MusicPlaylist,
 } from "../../utils/musicApi";
+import { filterByQuery } from "../../utils/search";
 
 export default function MusicScreen() {
   const { isLoggedIn } = useAuth();
@@ -38,41 +40,45 @@ export default function MusicScreen() {
   const [createOpen, setCreateOpen] = useState(false);
   const [newName, setNewName] = useState("");
   const [creating, setCreating] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
 
-const load = useCallback(async () => {
-  setLoading(true);
-  setErrorType(null);
-  try {
-    const net = await NetInfo.fetch();
-    if (net.isConnected === false || net.isInternetReachable === false) {
-      setErrorType("offline");
-      return;
+  const visibleOfficial = filterByQuery(official, searchQuery);
+  const visibleMine = filterByQuery(mine, searchQuery);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setErrorType(null);
+    try {
+      const net = await NetInfo.fetch();
+      if (net.isConnected === false || net.isInternetReachable === false) {
+        setErrorType("offline");
+        return;
+      }
+
+      const res = await fetchMusicPlaylists();
+      const officialIds = new Set(res.official.map((p) => p.id));
+      setOfficial(res.official);
+
+      const filteredMine = res.mine.filter((p) => !officialIds.has(p.id));
+      const LOVED = "loved tracks";
+      filteredMine.sort((a, b) => {
+        const aName = (a.name || "").trim().toLowerCase();
+        const bName = (b.name || "").trim().toLowerCase();
+        const aIsLoved = aName === LOVED;
+        const bIsLoved = bName === LOVED;
+        if (aIsLoved && !bIsLoved) return -1;
+        if (bIsLoved && !aIsLoved) return 1;
+        return 0;
+      });
+
+      setMine(filteredMine);
+      setIsAdmin(res.is_admin);
+    } catch (e) {
+      setErrorType("server");
+    } finally {
+      setLoading(false);
     }
-
-    const res = await fetchMusicPlaylists();
-    const officialIds = new Set(res.official.map((p) => p.id));
-    setOfficial(res.official);
-
-    const filteredMine = res.mine.filter((p) => !officialIds.has(p.id));
-    const LOVED = "loved tracks";
-    filteredMine.sort((a, b) => {
-      const aName = (a.name || "").trim().toLowerCase();
-      const bName = (b.name || "").trim().toLowerCase();
-      const aIsLoved = aName === LOVED;
-      const bIsLoved = bName === LOVED;
-      if (aIsLoved && !bIsLoved) return -1;
-      if (bIsLoved && !aIsLoved) return 1;
-      return 0;
-    });
-
-    setMine(filteredMine);
-    setIsAdmin(res.is_admin);
-  } catch (e) {
-    setErrorType("server");
-  } finally {
-    setLoading(false);
-  }
-}, []);
+  }, []);
 
   useFocusEffect(
     useCallback(() => {
@@ -163,6 +169,9 @@ const load = useCallback(async () => {
         </Text>
         <Text style={[s.sub, { color: muted }]}>
           {p.track_count} song{p.track_count === 1 ? "" : "s"}
+          {(p.playlist_count ?? 0) > 0
+            ? ` • ${p.playlist_count} playlist${p.playlist_count === 1 ? "" : "s"}`
+            : ""}
           {p.is_official ? " • Official" : ""}
         </Text>
       </View>
@@ -196,10 +205,7 @@ const load = useCallback(async () => {
               : "We couldn't reach the server. Please try again later."}
           </Text>
           <TouchableOpacity
-            style={[
-              s.newBtn,
-              { paddingHorizontal: 18, paddingVertical: 10 },
-            ]}
+            style={[s.newBtn, { paddingHorizontal: 18, paddingVertical: 10 }]}
             onPress={load}
             disabled={loading}
           >
@@ -234,12 +240,18 @@ const load = useCallback(async () => {
             </TouchableOpacity>
           )}
         </View>
-
-            ) : (
+      ) : (
         <ScrollView
           style={{ flex: 1 }}
           contentContainerStyle={{ paddingBottom: 120 }}
         >
+          <SearchBar
+            value={searchQuery}
+            onChangeText={setSearchQuery}
+            placeholder="Search playlists…"
+            isDark={isDark}
+          />
+
           {/* MY PLAYLISTS first */}
           <View style={s.sectionRow}>
             <Text style={[s.section, { color: muted, marginTop: 0 }]}>
@@ -266,36 +278,42 @@ const load = useCallback(async () => {
             </View>
           </View>
 
-          {mine.length === 0 ? (
-            <View
-              style={[
-                s.emptyMineCard,
-                isDark && {
-                  backgroundColor: "#1E293B",
-                  borderColor: "#334155",
-                },
-              ]}
-            >
-              <Ionicons
-                name="sparkles-outline"
-                size={28}
-                color={isDark ? "#A5B4FC" : "#4F46E5"}
-              />
-              <Text style={[s.emptyMineTitle, { color: text }]}>
-                Your personal music space
+          {visibleMine.length === 0 ? (
+            searchQuery.trim() ? (
+              <Text style={[s.sub, { color: muted, marginBottom: 12 }]}>
+                No playlists match "{searchQuery.trim()}".
               </Text>
-              <Text style={[s.emptyMineText, { color: muted }]}>
-                You haven't created a playlist or liked a song yet. Start by
-                creating a playlist, or tap the heart on any track to add it
-                automatically to your Loved Tracks.
-              </Text>
-            </View>
+            ) : (
+              <View
+                style={[
+                  s.emptyMineCard,
+                  isDark && {
+                    backgroundColor: "#1E293B",
+                    borderColor: "#334155",
+                  },
+                ]}
+              >
+                <Ionicons
+                  name="sparkles-outline"
+                  size={28}
+                  color={isDark ? "#A5B4FC" : "#4F46E5"}
+                />
+                <Text style={[s.emptyMineTitle, { color: text }]}>
+                  Your personal music space
+                </Text>
+                <Text style={[s.emptyMineText, { color: muted }]}>
+                  You haven't created a playlist or liked a song yet. Start by
+                  creating a playlist, or tap the heart on any track to add it
+                  automatically to your Loved Tracks.
+                </Text>
+              </View>
+            )
           ) : (
-            mine.map((p) => <Row key={`m-${p.id}`} p={p} />)
+            visibleMine.map((p) => <Row key={`m-${p.id}`} p={p} />)
           )}
 
           {/* FEATURED PLAYLISTS after */}
-          {official.length > 0 && (
+          {visibleOfficial.length > 0 && (
             <>
               <View style={s.sectionRow}>
                 <Text style={[s.section, { color: muted, marginTop: 0 }]}>
@@ -320,7 +338,7 @@ const load = useCallback(async () => {
                   </Text>
                 </TouchableOpacity>
               </View>
-              {official.map((p) => (
+              {visibleOfficial.map((p) => (
                 <Row key={`o-${p.id}`} p={p} />
               ))}
             </>

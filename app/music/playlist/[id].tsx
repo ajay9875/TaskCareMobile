@@ -31,6 +31,8 @@ import {
   uploadMusicTrack,
   renamePlaylist,
 } from "../../../utils/musicApi";
+import SearchBar from "../../../components/SearchBar";
+import { filterByQuery } from "../../../utils/search";
 
 export default function PlaylistScreen() {
   const router = useRouter();
@@ -43,6 +45,8 @@ export default function PlaylistScreen() {
   const { theme } = useTheme();
   const isDark = theme === "dark";
   const { current, playQueue } = useMusic();
+  const [uploadProgress, setUploadProgress] = useState({ current: 0, total: 0 });
+
 
   const [loading, setLoading] = useState(true);
   const [tracks, setTracks] = useState<MusicTrack[]>([]);
@@ -53,8 +57,6 @@ export default function PlaylistScreen() {
   const [canDelete, setCanDelete] = useState(false);
   const [canUpload, setCanUpload] = useState(false);
   const [canDeleteTrack, setCanDeleteTrack] = useState(false);
-
-
 
   const [renameOpen, setRenameOpen] = useState(false);
   const [renameValue, setRenameValue] = useState("");
@@ -70,6 +72,12 @@ export default function PlaylistScreen() {
   const [actionTrack, setActionTrack] = useState<MusicTrack | null>(null);
 
   const [uploading, setUploading] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+
+// filtered views — must come after tracks/children/playable are declared
+  const visibleChildren = filterByQuery(children, searchQuery);
+  const visibleTracks = filterByQuery(tracks, searchQuery);
+  const visiblePlayable = filterByQuery(playable, searchQuery);
 
   const openRename = () => {
     setRenameValue(playlist?.name ?? name ?? "");
@@ -198,34 +206,73 @@ const submitRename = async () => {
 
   const pickAndUpload = async () => {
     if (uploading) return;
+
     const res = await DocumentPicker.getDocumentAsync({
       type: "audio/*",
       copyToCacheDirectory: true,
+      multiple: true,
     });
     if (res.canceled || !res.assets?.length) return;
 
-    const a = res.assets[0];
-    setUploading(true);
-    const r = await uploadMusicTrack(
-      { uri: a.uri, name: a.name, type: a.mimeType || "audio/mpeg" },
-      {
-        title: a.name.replace(/\.[^.]+$/, ""),
-        playlistId: Number(id),
-      },
-    );
-    setUploading(false);
+    const assets = res.assets;
+    const CONCURRENCY = 2;
 
-    if (!r.ok) {
-      Alert.alert("Upload failed", r.error);
-      return;
+    setUploading(true);
+    setUploadProgress({ current: 0, total: assets.length });
+
+    let succeeded = 0;
+    let failed = 0;
+    const errors: string[] = [];
+
+    const queue = [...assets];
+    let done = 0;
+
+    const uploadOne = async (a: typeof assets[number]) => {
+      try {
+        const r = await uploadMusicTrack(
+          { uri: a.uri, name: a.name, type: a.mimeType || "audio/mpeg" },
+          {
+            title: a.name.replace(/\.[^.]+$/, ""),
+            playlistId: Number(id),
+          },
+        );
+        if (r.ok) succeeded++;
+        else {
+          failed++;
+          errors.push(`${a.name}: ${r.error || "failed"}`);
+        }
+      } catch (e: any) {
+        failed++;
+        errors.push(`${a.name}: ${e?.message || "failed"}`);
+      } finally {
+        done++;
+        setUploadProgress({ current: done, total: assets.length });
+      }
+    };
+
+    try {
+      const workers = Array.from({ length: CONCURRENCY }, async () => {
+        while (queue.length) {
+          const next = queue.shift();
+          if (!next) break;
+          await uploadOne(next);
+        }
+      });
+      await Promise.all(workers);
+    } finally {
+      setUploading(false);
+      setUploadProgress({ current: 0, total: 0 });
     }
-    Alert.alert(
-      "Uploaded",
-      r.addedToPlaylist
-        ? "Track added to this playlist."
-        : "Track added to the library.",
-    );
-    load();
+
+    if (succeeded > 0) load();
+    if (failed === 0) {
+      Alert.alert("Uploaded", `${succeeded} track(s) added.`);
+    } else {
+      Alert.alert(
+        "Upload finished",
+        `${succeeded} succeeded, ${failed} failed.\n\n${errors.slice(0, 3).join("\n")}${errors.length > 3 ? "\n…" : ""}`,
+      );
+    }
   };
 
   const toggleLike = async (t: MusicTrack) => {
@@ -290,7 +337,7 @@ const submitRename = async () => {
   const muted = isDark ? "#94A3B8" : "#64748B";
 
   const isOfficial = playlist?.is_official || official === "1";
-  const empty = children.length === 0 && tracks.length === 0;
+  const empty = visibleChildren.length === 0 && visibleTracks.length === 0;
 
   return (
     <View style={{ flex: 1, backgroundColor: bg, padding: 16 }}>
@@ -336,6 +383,13 @@ const submitRename = async () => {
         {isOfficial ? " • Official" : ""}
       </Text>
 
+      <SearchBar
+        value={searchQuery}
+        onChangeText={setSearchQuery}
+        placeholder="Search tracks or artists…"
+        isDark={isDark}
+      />
+
       {loading ? (
         <ActivityIndicator style={{ marginTop: 32 }} />
       ) : empty ? (
@@ -351,21 +405,13 @@ const submitRename = async () => {
       ) : (
         <FlatList
           data={[
-            ...children.map((c) => ({
-              kind: "child" as const,
-              c,
-              key: `c-${c.id}`,
-            })),
-            ...tracks.map((t) => ({
-              kind: "track" as const,
-              t,
-              key: `t-${t.id}`,
-            })),
+            ...visibleChildren.map((c) => ({ kind: "child" as const, c, key: `c-${c.id}` })),
+            ...visibleTracks.map((t) => ({ kind: "track" as const, t, key: `t-${t.id}` })),
           ]}
           keyExtractor={(x) => x.key}
           contentContainerStyle={{ paddingBottom: 120 }}
           ListHeaderComponent={
-            children.length > 0 ? (
+            visibleChildren.length > 0 ? (
               <Text style={[s.section, { color: muted }]}>
                 INCLUDED PLAYLISTS
               </Text>
@@ -416,7 +462,7 @@ const submitRename = async () => {
             const active = current?.id === t.id;
             const playIdx = Math.max(
               0,
-              playable.findIndex((p) => p.id === t.id),
+              visiblePlayable.findIndex((p) => p.id === t.id),
             );
             return (
               <TouchableOpacity
@@ -427,7 +473,7 @@ const submitRename = async () => {
                     borderColor: active ? "#4ecca3" : border,
                   },
                 ]}
-                onPress={() => playQueue(playable, playIdx)}
+                onPress={() => playQueue(visiblePlayable, playIdx)}
                 onLongPress={() => setActionTrack(t)}
               >
                 <View style={{ flex: 1 }}>
@@ -725,7 +771,9 @@ const submitRename = async () => {
           <View style={[s.uploadCard, { backgroundColor: card }]}>
             <ActivityIndicator size="large" color="#4F46E5" />
             <Text style={[s.uploadTitle, { color: text }]}>
-              Uploading track…
+              {uploadProgress.total > 1
+                ? `Uploading ${uploadProgress.current}/${uploadProgress.total}…`
+                : "Uploading track…"}
             </Text>
             <Text style={[s.uploadSub, { color: muted }]}>
               Please wait, don't close the app.
@@ -823,6 +871,7 @@ dialogBtn: {
     alignItems: "center",
     justifyContent: "center",
     zIndex: 100,
+    elevation: 100,
   },
   uploadCard: {
     paddingHorizontal: 28,

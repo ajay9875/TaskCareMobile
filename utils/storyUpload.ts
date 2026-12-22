@@ -124,9 +124,10 @@ export async function pickAndUploadStory(
   askCaption?: (info: {
     kind: "image" | "video";
     sizeMB?: string;
-  }) => Promise<string | null>,
-): Promise<StoryUploadResult> {
-  let caption = "";
+  }) => Promise<{ caption: string; trackId?: number } | null>,
+  ): Promise<StoryUploadResult> {
+    let caption = "";
+    let trackId: number | undefined;
   let result: ImagePicker.ImagePickerResult;
 
   try {
@@ -377,7 +378,8 @@ export async function pickAndUploadStory(
           sizeMB: getFileSizeMB(finalFile),
         });
         if (c === null) return { ok: false, canceled: true };
-        caption = c;
+        caption = c.caption;
+        trackId = c.trackId;
       } else if (!(await confirmVideoUpload(getFileSizeMB(finalFile)))) {
         return { ok: false, canceled: true };
       }
@@ -482,7 +484,8 @@ export async function pickAndUploadStory(
       if (askCaption) {
         const c = await askCaption({ kind: "image" });
         if (c === null) return { ok: false, canceled: true };
-        caption = c;
+        caption = c.caption;
+        trackId = c.trackId;
       } else if (!(await confirmImageUpload())) {
         return { ok: false, canceled: true };
       }
@@ -502,6 +505,10 @@ export async function pickAndUploadStory(
 
   if (caption) {
     form.append("caption", caption.slice(0, 200));
+  }
+
+  if (trackId) {
+    form.append("track_id", String(trackId));
   }
 
   // ==========================================

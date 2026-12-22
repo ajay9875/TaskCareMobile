@@ -1,15 +1,17 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-    Alert,
-    Image,
-    Modal,
-    PanResponder,
-    Pressable,
-    StyleSheet,
-    Text,
-    TouchableOpacity,
-    View,
+  Alert,
+  Animated,
+  Easing,
+  Image,
+  Modal,
+  PanResponder,
+  Pressable,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
 } from "react-native";
 import { useMusic } from "../context/MusicContext";
 
@@ -51,6 +53,33 @@ export default function FullPlayer() {
   const [dragPos, setDragPos] = useState<number | null>(null);
   const dragPosRef = useRef<number | null>(null);
   dragPosRef.current = dragPos;
+
+  // Spin animation for the hourglass while loading
+  const spin = useRef(new Animated.Value(0)).current;
+  const loopRef = useRef<Animated.CompositeAnimation | null>(null);
+
+  useEffect(() => {
+    if (loading) {
+      loopRef.current = Animated.loop(
+        Animated.timing(spin, {
+          toValue: 1,
+          duration: 1200,
+          easing: Easing.linear,
+          useNativeDriver: true,
+        }),
+      );
+      loopRef.current.start();
+    } else {
+      loopRef.current?.stop();
+      spin.setValue(0);
+    }
+    return () => loopRef.current?.stop();
+  }, [loading, spin]);
+
+  const rotate = spin.interpolate({
+    inputRange: [0, 1],
+    outputRange: ["0deg", "360deg"],
+  });
 
   // Reset on track change / close
   useEffect(() => {
@@ -96,15 +125,13 @@ export default function FullPlayer() {
         onPanResponderRelease: () => {
           const p = dragPosRef.current;
           if (p != null && dur > 0) {
-            // keep dragPos until native position catches up (see effect above)
             seek(p);
           } else {
             setDragPos(null);
           }
         },
         onPanResponderTerminate: () => {
-          // Don't clear immediately; same catch-up logic handles it.
-          // If we never seeked, dragPos will be cleared by the effect timeout.
+          // Don't clear immediately; the catch-up effect handles it.
         },
       }),
     [trackWidth, dur, seek],
@@ -198,7 +225,6 @@ export default function FullPlayer() {
                 <View
                   style={[s.progressFill, { width: `${progress * 100}%` }]}
                 />
-                {/* Thumb */}
                 <View
                   style={[s.progressThumb, { left: `${progress * 100}%` }]}
                 />
@@ -226,7 +252,13 @@ export default function FullPlayer() {
 
             <TouchableOpacity onPress={togglePlay} style={s.playBtn}>
               {loading ? (
-                <Ionicons name="hourglass-outline" size={24} color="#0F172A" />
+                <Animated.View style={{ transform: [{ rotate }] }}>
+                  <Ionicons
+                    name="hourglass-outline"
+                    size={24}
+                    color="#0F172A"
+                  />
+                </Animated.View>
               ) : (
                 <Ionicons
                   name={playing ? "pause" : "play"}
@@ -303,7 +335,7 @@ const s = StyleSheet.create({
   artist: { color: "#94A3B8", fontSize: 13, marginTop: 4 },
   progressWrap: { marginTop: 16 },
   progressHitArea: {
-    paddingVertical: 10, // larger touch target for dragging
+    paddingVertical: 10,
   },
   progressTrack: {
     height: 4,
@@ -323,7 +355,7 @@ const s = StyleSheet.create({
     borderRadius: 7,
     backgroundColor: "#4ecca3",
     top: -5,
-    marginLeft: -7, // center thumb on the end of the fill
+    marginLeft: -7,
   },
   timeRow: {
     flexDirection: "row",

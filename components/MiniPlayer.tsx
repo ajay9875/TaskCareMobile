@@ -1,15 +1,58 @@
 import { Ionicons } from "@expo/vector-icons";
-import { Image, Pressable, StyleSheet, Text, View } from "react-native";
+import { useEffect, useRef } from "react";
+import {
+  Animated,
+  Easing,
+  Image,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useMusic } from "../context/MusicContext";
 
 export default function MiniPlayer() {
-  const { current, playing, togglePlay, next, prev, setExpanded, expanded } =
-    useMusic();
+  const {
+    current,
+    playing,
+    loading,
+    togglePlay,
+    next,
+    prev,
+    setExpanded,
+    expanded,
+  } = useMusic();
   const insets = useSafeAreaInsets();
 
-  // 👇 hides mini-player while the full player is open
+  // Spin animation for the hourglass while loading
+  const spin = useRef(new Animated.Value(0)).current;
+  const loopRef = useRef<Animated.CompositeAnimation | null>(null);
+
+  useEffect(() => {
+    if (loading) {
+      loopRef.current = Animated.loop(
+        Animated.timing(spin, {
+          toValue: 1,
+          duration: 1200,
+          easing: Easing.linear,
+          useNativeDriver: true,
+        }),
+      );
+      loopRef.current.start();
+    } else {
+      loopRef.current?.stop();
+      spin.setValue(0);
+    }
+    return () => loopRef.current?.stop();
+  }, [loading, spin]);
+
   if (!current || expanded) return null;
+
+  const rotate = spin.interpolate({
+    inputRange: [0, 1],
+    outputRange: ["0deg", "360deg"],
+  });
 
   return (
     <Pressable
@@ -33,7 +76,17 @@ export default function MiniPlayer() {
         <Ionicons name="play-skip-back" size={20} color="#fff" />
       </Pressable>
       <Pressable onPress={togglePlay} style={[s.btn, s.playBtn]}>
-        <Ionicons name={playing ? "pause" : "play"} size={18} color="#0F172A" />
+        {loading ? (
+          <Animated.View style={{ transform: [{ rotate }] }}>
+            <Ionicons name="hourglass-outline" size={18} color="#0F172A" />
+          </Animated.View>
+        ) : (
+          <Ionicons
+            name={playing ? "pause" : "play"}
+            size={18}
+            color="#0F172A"
+          />
+        )}
       </Pressable>
       <Pressable onPress={next} style={s.btn} hitSlop={8}>
         <Ionicons name="play-skip-forward" size={20} color="#fff" />
@@ -47,7 +100,6 @@ const s = StyleSheet.create({
     position: "absolute",
     left: 8,
     right: 8,
-    // bottom is applied dynamically from insets
     flexDirection: "row",
     alignItems: "center",
     backgroundColor: "rgba(15,23,42,0.95)",
