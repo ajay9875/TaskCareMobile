@@ -232,8 +232,8 @@ const pickAndUpload = async () => {
 
   const queue = [...assets];
   let done = 0;
-  const ALLOWED_EXT = ["mp3", "m4a", "aac", "wav", "ogg", "flac", "opus", "webm"];
-  
+  const ALLOWED_EXT = ["mp3", "m4a", "aac", "wav", "ogg", "flac", "opus", "webm", "au"];
+
   const uploadOne = async (a: typeof assets[number]) => {
     if (controller.signal.aborted) {
       cancelled = true;
