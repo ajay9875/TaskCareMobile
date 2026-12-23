@@ -23,9 +23,6 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { cachedUri, prefetchGroups, prefetchStory } from "../utils/storyCache";
 import Avatar from "./Avatar";
 
-import { absoluteStreamUrl } from "../utils/musicApi";
-import { useStoryMusic } from "utils/useStoryMusic";
-
 const API_BASE = process.env.EXPO_PUBLIC_BASE_API;
 const STORY_MS = 5000;
 const REACTIONS = ["❤️", "😂", "😮", "😢", "👏", "🔥"];
@@ -40,7 +37,6 @@ type Story = {
   views?: number | null;
   media_type?: string;
   duration_seconds?: number | null;
-  track?: any;
 };
 export type StoryGroup = {
   user_id: number;
@@ -87,7 +83,7 @@ export default function StoryViewer({
   visible,
   groups,
   startGroup,
-  startStoryId,  
+  startStoryId,
   onClose,
   onChanged,
 }: Props) {
@@ -142,19 +138,7 @@ export default function StoryViewer({
 
   const durMs = isVideo
     ? videoMs || (story?.duration_seconds ?? 15) * 1000
-    : story?.track ? 15000 : STORY_MS;
-
-  const musicUrl = story?.track ? absoluteStreamUrl(story.track) : null;
-
-  useStoryMusic(
-    musicUrl,
-    visible && imgReady && !paused && !deleting,
-    story?.id,
-  );
-
-  useEffect(() => {
-    if (isVideo) player.muted = !!musicUrl;
-  }, [player, isVideo, musicUrl]);
+    : STORY_MS;
 
   useEffect(() => {
     if (!isVideo) return;
@@ -195,7 +179,8 @@ export default function StoryViewer({
     if (!visible) return;
     setGi(startGroup);
     const idx = startStoryId
-      ? (groups[startGroup]?.stories.findIndex((x) => x.id === startStoryId) ?? -1)
+      ? (groups[startGroup]?.stories.findIndex((x) => x.id === startStoryId) ??
+        -1)
       : -1;
     setSi(idx >= 0 ? idx : firstUnseen(groups[startGroup]));
     setSheetOpen(false);
@@ -205,7 +190,7 @@ export default function StoryViewer({
     setSentFlash(null);
     viewedRef.current = new Set();
   }, [visible, startGroup, startStoryId]);
-  
+
   // new story shown: reset bar + report the view
   useEffect(() => {
     if (!visible || !story) return;

@@ -88,7 +88,6 @@ function createStyles(
     container: {
       flex: 1,
       paddingHorizontal: r.s(15),
-      justifyContent: "center",
     },
     centeredContent: { flex: 0, justifyContent: "center", gap: 0 },
     pageHeaderBlock: {

@@ -156,21 +156,27 @@ export async function deletePlaylist(playlistId: number): Promise<boolean> {
 
 import { File } from "expo-file-system";
 
+// ---- FIXED: meta type widened to match every field the body reads ----
+export type UploadMusicMeta = {
+  title?: string;
+  artist?: string;
+  album?: string;
+  genre?: string;
+  duration?: number;
+  playlistId?: number;
+};
+
 export async function uploadMusicTrack(
   file: { uri: string; name: string; type: string },
-  meta: {
-    title?: string;
-    artist?: string;
-    album?: string;
-    genre?: string;
-    duration?: number;
-    playlistId?: number;
-  },
+  meta: UploadMusicMeta,
+  signal?: AbortSignal,
 ): Promise<{
   ok: boolean;
   error?: string;
   track?: MusicTrack;
   addedToPlaylist?: boolean;
+  skipped?: boolean;
+  reason?: string;
 }> {
   const form = new FormData();
 
@@ -194,20 +200,37 @@ export async function uploadMusicTrack(
       method: "POST",
       credentials: "include",
       body: form,
+      signal,
     });
   } catch (e: any) {
+    if (e?.name === "AbortError") {
+      return { ok: false, error: "Upload cancelled" };
+    }
     return { ok: false, error: e?.message || "Network error during upload" };
   }
 
-  const data = await res.json().catch(() => ({}));
+  // Parse body defensively: some proxies return HTML on 413/502.
+  const text = await res.text().catch(() => "");
+  let data: any = {};
+  try {
+    data = text ? JSON.parse(text) : {};
+  } catch {
+    data = {};
+  }
+
   if (!res.ok) {
-    return { ok: false, error: data.error || "Upload failed" };
+    return {
+      ok: false,
+      error: data.error || `Upload failed (HTTP ${res.status})`,
+    };
   }
 
   return {
     ok: true,
     track: data.track,
     addedToPlaylist: !!data.added_to_playlist,
+    skipped: !!data.skipped,
+    reason: data.reason,
   };
 }
 

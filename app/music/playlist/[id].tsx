@@ -1,7 +1,7 @@
 import { Ionicons } from "@expo/vector-icons";
 import * as DocumentPicker from "expo-document-picker";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -72,6 +72,7 @@ export default function PlaylistScreen() {
   const [actionTrack, setActionTrack] = useState<MusicTrack | null>(null);
 
   const [uploading, setUploading] = useState(false);
+  const uploadControllerRef = useRef<AbortController | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
 
 // filtered views — must come after tracks/children/playable are declared
@@ -204,76 +205,117 @@ const submitRename = async () => {
     );
   };
 
-  const pickAndUpload = async () => {
-    if (uploading) return;
+const pickAndUpload = async () => {
+  if (uploading) return;
 
-    const res = await DocumentPicker.getDocumentAsync({
-      type: "audio/*",
-      copyToCacheDirectory: true,
-      multiple: true,
-    });
-    if (res.canceled || !res.assets?.length) return;
+  const res = await DocumentPicker.getDocumentAsync({
+    type: "audio/*",
+    copyToCacheDirectory: true,
+    multiple: true,
+  });
+  if (res.canceled || !res.assets?.length) return;
 
-    const assets = res.assets;
-    const CONCURRENCY = 2;
+  const assets = res.assets;
+  const CONCURRENCY = 2;
+  const controller = new AbortController();
 
-    setUploading(true);
-    setUploadProgress({ current: 0, total: assets.length });
+  uploadControllerRef.current = controller;
 
-    let succeeded = 0;
-    let failed = 0;
-    const errors: string[] = [];
+  setUploading(true);
+  setUploadProgress({ current: 0, total: assets.length });
 
-    const queue = [...assets];
-    let done = 0;
+  let succeeded = 0;
+  let skipped = 0;
+  let failed = 0;
+  let cancelled = false;
+  const errors: string[] = [];
 
-    const uploadOne = async (a: typeof assets[number]) => {
-      try {
-        const r = await uploadMusicTrack(
-          { uri: a.uri, name: a.name, type: a.mimeType || "audio/mpeg" },
-          {
-            title: a.name.replace(/\.[^.]+$/, ""),
-            playlistId: Number(id),
-          },
-        );
-        if (r.ok) succeeded++;
-        else {
-          failed++;
-          errors.push(`${a.name}: ${r.error || "failed"}`);
-        }
-      } catch (e: any) {
+  const queue = [...assets];
+  let done = 0;
+
+  const uploadOne = async (a: typeof assets[number]) => {
+    if (controller.signal.aborted) {
+      cancelled = true;
+      return;
+    }
+    try {
+      const r = await uploadMusicTrack(
+        { uri: a.uri, name: a.name, type: a.mimeType || "audio/mpeg" },
+        {
+          title: a.name.replace(/\.[^.]+$/, ""),
+          playlistId: Number(id),
+        },
+        controller.signal,
+      );
+      if (r.ok) {
+        if (r.skipped) skipped++;
+        else succeeded++;
+      } else if (r.error === "Upload cancelled") {
+        cancelled = true;
+      } else {
+        failed++;
+        errors.push(`${a.name}: ${r.error || "failed"}`);
+      }
+    } catch (e: any) {
+      if (e?.name === "AbortError") {
+        cancelled = true;
+      } else {
         failed++;
         errors.push(`${a.name}: ${e?.message || "failed"}`);
-      } finally {
-        done++;
-        setUploadProgress({ current: done, total: assets.length });
       }
-    };
-
-    try {
-      const workers = Array.from({ length: CONCURRENCY }, async () => {
-        while (queue.length) {
-          const next = queue.shift();
-          if (!next) break;
-          await uploadOne(next);
-        }
-      });
-      await Promise.all(workers);
     } finally {
-      setUploading(false);
-      setUploadProgress({ current: 0, total: 0 });
-    }
-
-    if (succeeded > 0) load();
-    if (failed === 0) {
-      Alert.alert("Uploaded", `${succeeded} track(s) added.`);
-    } else {
-      Alert.alert(
-        "Upload finished",
-        `${succeeded} succeeded, ${failed} failed.\n\n${errors.slice(0, 3).join("\n")}${errors.length > 3 ? "\n…" : ""}`,
-      );
+      done++;
+      // Functional update: avoids coalesced progress jumps with concurrency 2.
+      setUploadProgress((p) => ({ ...p, current: done }));
     }
   };
+
+  try {
+    const workers = Array.from({ length: CONCURRENCY }, async () => {
+      while (queue.length && !controller.signal.aborted) {
+        const next = queue.shift();
+        if (!next) break;
+        await uploadOne(next);
+      }
+    });
+    await Promise.all(workers);
+
+    // Refetch while overlay is still up (A + B fix).
+    if (succeeded > 0 || skipped > 0) {
+      await load();
+    }
+  } catch (e: any) {
+    // Shouldn't happen — uploadOne catches everything. Guard anyway.
+    failed++;
+    errors.push(`Batch error: ${e?.message || "unknown"}`);
+  } finally {
+    uploadControllerRef.current = null;
+    setUploading(false);
+    setUploadProgress({ current: 0, total: 0 });
+  }
+
+  // Summary after overlay is gone (Alert must not be inside the modal).
+  const parts: string[] = [];
+  if (succeeded > 0) parts.push(`${succeeded} uploaded`);
+  if (skipped > 0) parts.push(`${skipped} skipped (already in playlist)`);
+  if (failed > 0) parts.push(`${failed} failed`);
+  if (cancelled) parts.push("cancelled");
+
+  if (failed === 0 && !cancelled) {
+    Alert.alert(
+      skipped > 0 ? "Upload finished" : "Uploaded",
+      parts.join(", ") + ".",
+    );
+  } else {
+    Alert.alert(
+      "Upload finished",
+      parts.join(", ") +
+        (errors.length
+          ? `\n\n${errors.slice(0, 3).join("\n")}${errors.length > 3 ? "\n…" : ""}`
+          : ""),
+    );
+  }
+};
 
   const toggleLike = async (t: MusicTrack) => {
     if (t.is_favorite) {
@@ -766,21 +808,78 @@ const submitRename = async () => {
         </View>
       </Modal>
       {/* Uploading overlay */}
-      {uploading && (
+      <Modal
+        visible={uploading}
+        transparent
+        animationType="fade"
+        statusBarTranslucent
+        onRequestClose={() => {
+          // Block Android back while uploading; confirm cancel instead.
+          Alert.alert(
+            "Cancel upload?",
+            "Remaining files will be skipped.",
+            [
+              { text: "Keep uploading", style: "cancel" },
+              {
+                text: "Cancel",
+                style: "destructive",
+                onPress: () => uploadControllerRef.current?.abort(),
+              },
+            ],
+          );
+        }}
+      >
         <View style={s.uploadOverlay}>
           <View style={[s.uploadCard, { backgroundColor: card }]}>
             <ActivityIndicator size="large" color="#4F46E5" />
             <Text style={[s.uploadTitle, { color: text }]}>
-              {uploadProgress.total > 1
-                ? `Uploading ${uploadProgress.current}/${uploadProgress.total}…`
-                : "Uploading track…"}
+              {uploadProgress.total > 0
+                ? `Uploading ${uploadProgress.current} of ${uploadProgress.total}`
+                : "Preparing upload…"}
             </Text>
-            <Text style={[s.uploadSub, { color: muted }]}>
-              Please wait, don't close the app.
+            {uploadProgress.total > 0 && (
+              <>
+                <Text style={[s.uploadSub, { color: muted }]}>
+                  {Math.round((uploadProgress.current / uploadProgress.total) * 100)}% complete
+                </Text>
+                <View style={[s.progressTrack, { backgroundColor: border }]}>
+                  <View
+                    style={[
+                      s.progressFill,
+                      {
+                        width: `${(uploadProgress.current / uploadProgress.total) * 100}%`,
+                        backgroundColor: "#4F46E5",
+                      },
+                    ]}
+                  />
+                </View>
+              </>
+            )}
+            <Text style={[s.uploadSub, { color: muted, marginTop: 4 }]}>
+              Don't close the app
             </Text>
+            <TouchableOpacity
+              onPress={() => {
+                Alert.alert(
+                  "Cancel upload?",
+                  "Remaining files will be skipped.",
+                  [
+                    { text: "Keep uploading", style: "cancel" },
+                    {
+                      text: "Cancel",
+                      style: "destructive",
+                      onPress: () => uploadControllerRef.current?.abort(),
+                    },
+                  ],
+                );
+              }}
+              style={{ marginTop: 12, paddingVertical: 8, paddingHorizontal: 16 }}
+            >
+              <Text style={{ color: "#EF4444", fontWeight: "700" }}>Cancel</Text>
+            </TouchableOpacity>
           </View>
         </View>
-      )}
+      </Modal>
     </View>
   );
 }
@@ -798,6 +897,17 @@ const s = StyleSheet.create({
     flex: 1,
     textAlign: "center",
     marginHorizontal: 8,
+  },
+  progressTrack: {
+    width: "100%",
+    height: 6,
+    borderRadius: 3,
+    overflow: "hidden",
+    marginTop: 10,
+  },
+  progressFill: {
+    height: "100%",
+    borderRadius: 3,
   },
   input: {
   borderWidth: 1,

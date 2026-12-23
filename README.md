@@ -73,6 +73,7 @@ npx expo start --android --go
 # if you build & installed apk locally then use below command to runin emulator
 
 npx expo start --dev-client
+yarn expo start --dev-client
 yarn expo start
 
 # 2. To create a new apk file at expo run below command
