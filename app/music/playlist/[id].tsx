@@ -232,10 +232,21 @@ const pickAndUpload = async () => {
 
   const queue = [...assets];
   let done = 0;
-
+  const ALLOWED_EXT = ["mp3", "m4a", "aac", "wav", "ogg", "flac", "opus", "webm"];
+  
   const uploadOne = async (a: typeof assets[number]) => {
     if (controller.signal.aborted) {
       cancelled = true;
+      return;
+    }
+
+    // --- NEW: block unsupported extensions before uploading ---
+    const ext = (a.name.split(".").pop() || "").toLowerCase();
+    if (!ALLOWED_EXT.includes(ext)) {
+      failed++;
+      errors.push(`${a.name}: unsupported format (.${ext})`);
+      done++;
+      setUploadProgress((p) => ({ ...p, current: done }));
       return;
     }
     try {
