@@ -83,7 +83,7 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
 
     const meta = {
       title: t.title,
-      artist: t.artist,
+      artist: t.artist || "Unknown artist",
       artworkUrl: (t as any).image || APP_LOGO,
     };
 
@@ -94,12 +94,15 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
           showPreviousTrack: true,
           showSeekForward: true,
           showSeekBackward: true,
+          isLiveStream: false, // 👈 CRITICAL: allows draggable progress bar
         });
         lockActiveRef.current = true;
       } else {
         pl.updateLockScreenMetadata(meta);
       }
-    } catch {}
+    } catch (e) {
+      console.warn("Lock screen setup failed:", e);
+    }
   };
 
   const getPlaylist = (): AudioPlaylist => {
@@ -161,11 +164,15 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
     setDuration(t.duration_seconds ?? 0);
 
     const pl = getPlaylist();
-    setLockScreen(t);
 
     try {
       pl.skipTo(index);
       pl.play();
+
+      // 👈 Activate lock screen AFTER play starts
+      setTimeout(() => {
+        setLockScreen(t);
+      }, 300);
     } catch (e) {
       console.warn("loadTrack failed:", index, e);
       setLoading(false);
@@ -240,8 +247,14 @@ export function MusicProvider({ children }: { children: React.ReactNode }) {
         // Rebuild the native playlist with the new queue
         const pl = getPlaylist();
         pl.clear();
+        
         for (const tr of tracks) {
-          pl.add({ uri: absoluteStreamUrl(tr) });
+          pl.add({
+            uri: absoluteStreamUrl(tr),
+            title: tr.title,
+            artist: tr.artist || "Unknown artist",
+            duration: tr.duration_seconds ?? 0, // 👈 helps Android enable scrubbing
+          });
         }
 
         // Set loop mode on the native playlist
